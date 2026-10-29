@@ -337,13 +337,7 @@
               <span v-if="req.acceptanceDate" class="info-item">
                 📋 验收完成: {{ req.acceptanceDate }} <span v-if="req.acceptancePerson" style="margin-left: 4px;">(验收人: {{ req.acceptancePerson }})</span>
               </span>
-              <span v-if="req.releaseDate" class="info-item">
-                🚀 发布完成: {{ req.releaseDate }}
-              </span>
-              <span v-if="['0', '2'].includes(req.status) && req.keyResult && req.keyResult.planCompleteDate" class="info-item">
-                📅 预计完成: {{ req.keyResult.planCompleteDate }} (由 K 驱动)
-              </span>
-              <!-- 上线准备进度（仅已配置时展示；点击查看只读详情，编辑走右侧按钮） -->
+              <!-- 上线准备进度（发生在发布之前，置于发布完成之前；点击查看只读详情，编辑走右侧按钮） -->
               <span
                 v-if="(req.prepTotal || 0) > 0"
                 class="info-item prep-progress-chip"
@@ -351,6 +345,12 @@
                 @click.stop="openPrepModal(req, true)"
               >
                 🧰 上线准备: {{ req.prepDone || 0 }}/{{ req.prepTotal || 0 }}
+              </span>
+              <span v-if="req.releaseDate" class="info-item">
+                🚀 发布完成: {{ req.releaseDate }}
+              </span>
+              <span v-if="['0', '2'].includes(req.status) && req.keyResult && req.keyResult.planCompleteDate" class="info-item">
+                📅 预计完成: {{ req.keyResult.planCompleteDate }} (由 K 驱动)
               </span>
             </div>
 
