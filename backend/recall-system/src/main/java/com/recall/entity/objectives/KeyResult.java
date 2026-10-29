@@ -8,6 +8,7 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
  * 关键成果 K 实体（v2.0），归属于目标 O。
@@ -41,4 +42,7 @@ public class KeyResult extends BaseEntity {
 
     /** 取消原因（status 为 cancelled 时填入） */
     private String cancelReason;
+
+    /** 取消时间（status→cancelled 写 now，恢复时清空，后端管理） */
+    private LocalDateTime cancelledAt;
 }

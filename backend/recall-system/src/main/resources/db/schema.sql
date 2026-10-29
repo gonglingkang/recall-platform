@@ -165,6 +165,7 @@ CREATE TABLE `key_results` (
     `plan_complete_date` DATE         DEFAULT NULL COMMENT '计划完成时间',
     `complete_date`      DATE         DEFAULT NULL COMMENT '实际完成时间(后端管理)',
     `cancel_reason`      VARCHAR(500) DEFAULT NULL COMMENT '取消原因(状态为已取消时填,后端管理)',
+    `cancelled_at`       DATETIME     DEFAULT NULL COMMENT '取消时间(进入已取消时写,恢复时清空,后端管理)',
     `created_at`         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at`         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),

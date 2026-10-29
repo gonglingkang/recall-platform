@@ -194,10 +194,13 @@
                   <h5 class="kr-title-heading">K{{ item.keyIndex }}: {{ item.title }}</h5>
                   <div class="kr-time-meta" style="margin-top: 4px; display: flex; gap: 8px;">
                     <span v-if="item.status === 'done'" class="time-lbl completed">完成时间：{{ item.doneAt || item.planCompleteDate }}</span>
-                    <span v-else-if="item.status === 'cancelled'" class="time-lbl cancelled">已取消指标</span>
+                    <span v-else-if="item.status === 'cancelled'" class="time-lbl cancelled">已取消指标<template v-if="item.cancelledAt">：{{ item.cancelledAt.substring(0, 10) }}</template></span>
                     <span v-else class="time-lbl planned">计划完成时间：{{ item.planCompleteDate }}</span>
                   </div>
-                  <p class="kr-remark-content">
+                  <p v-if="item.status === 'cancelled' && item.cancelReason" class="kr-remark-content">
+                    取消原因：{{ item.cancelReason }}
+                  </p>
+                  <p v-else class="kr-remark-content">
                     完成内容 / 交付说明：{{ item.remark || '暂无详细成果描述，日常待办任务关联执行中。' }}
                   </p>
                   <div v-if="item.sprintIds && item.sprintIds.length > 0" class="kr-time-meta" style="margin-top: 6px; display: flex; gap: 8px;">
@@ -1733,19 +1736,22 @@ const totalKRsCount = computed(() => performanceKRs.value.length)
 const cancelledKRsCount = computed(() => performanceKRs.value.filter(kr => kr.status === 'cancelled').length)
 const totalObjectivesCount = computed(() => performanceCategories.value.length)
 
-// K 进度时间轴数据（排除已取消）
+// K 进度时间轴数据（含已取消，取消的用灰色展示）
 const isTimelineModalOpen = ref(false)
 const timelineItems = computed(() =>
   performanceCategories.value.flatMap(cat =>
     performanceKRs.value
-      .filter(kr => kr.categoryId === cat.id && kr.status !== 'cancelled')
+      .filter(kr => kr.categoryId === cat.id)
       .map(kr => ({
         key: kr.id,
         name: kr.title,
         objectiveName: cat.name,
         status: kr.status,
         planCompleteDate: kr.planCompleteDate || null,
-        doneDate: kr.doneAt ? kr.doneAt.substring(0, 10) : null
+        doneDate: kr.doneAt ? kr.doneAt.substring(0, 10) : null,
+        updatedAt: kr.updatedAt ? kr.updatedAt.substring(0, 10) : null,
+        cancelledAt: kr.cancelledAt ? kr.cancelledAt.substring(0, 10) : null,
+        cancelReason: kr.cancelReason || null
       }))
   )
 )

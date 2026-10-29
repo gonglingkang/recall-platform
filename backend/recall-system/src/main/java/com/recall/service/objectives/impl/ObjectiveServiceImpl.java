@@ -302,6 +302,8 @@ public class ObjectiveServiceImpl implements ObjectiveService {
                 .planCompleteDate(kr.getPlanCompleteDate())
                 .completeDate(kr.getCompleteDate())
                 .cancelReason(kr.getCancelReason())
+                .cancelledAt(kr.getCancelledAt())
+                .updatedAt(kr.getUpdatedAt())
                 .sprintIds(sprintIds == null ? Collections.emptyList() : sprintIds)
                 .records(records == null ? Collections.emptyList() : records)
                 .build();

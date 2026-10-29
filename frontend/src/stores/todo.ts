@@ -54,6 +54,9 @@ export interface PerformanceKR {
   status: 'not_started' | 'in_progress' | 'done' | 'cancelled'
   doneAt: string | null
   planCompleteDate?: string | null
+  updatedAt?: string | null
+  cancelledAt?: string | null
+  cancelReason?: string | null
   remark: string
   sourceSprintId: number | null
   derivedTodoIds: number[]
@@ -760,6 +763,9 @@ function mapPerfItemVOToKR(vo: any, categoryId = 0, month = ''): PerformanceKR {
     status,
     doneAt: vo.completeDate ? vo.completeDate.toString() : null,
     planCompleteDate: vo.planCompleteDate || null,
+    updatedAt: vo.updatedAt ? vo.updatedAt.toString() : null,
+    cancelledAt: vo.cancelledAt ? vo.cancelledAt.toString() : null,
+    cancelReason: vo.cancelReason || null,
     remark: vo.description || vo.note || '',
     sourceSprintId: null,
     derivedTodoIds: vo.derivedTodoIds ? vo.derivedTodoIds.map(Number) : [],

@@ -5,6 +5,7 @@
       <span class="legend-item"><span class="dot dot-done"></span>已完成</span>
       <span class="legend-item"><span class="dot dot-overdue"></span>已逾期</span>
       <span class="legend-item"><span class="dot dot-planned"></span>未到期</span>
+      <span class="legend-item"><span class="dot dot-cancelled"></span>已取消</span>
       <span class="legend-item ktl-today-lbl">┆ 今天</span>
     </div>
 
@@ -79,6 +80,12 @@ export interface KrTimelineItem {
   planCompleteDate?: string | null
   /** 完成日期 YYYY-MM-DD（可由 doneAt 截取） */
   doneDate?: string | null
+  /** 最近更新日期 YYYY-MM-DD（已取消的 K 次选定位） */
+  updatedAt?: string | null
+  /** 取消日期 YYYY-MM-DD（已取消的 K 优先定位） */
+  cancelledAt?: string | null
+  /** 取消原因（已取消的 K 悬停展示） */
+  cancelReason?: string | null
 }
 
 const props = defineProps<{
@@ -113,6 +120,7 @@ const rows = computed(() => {
     let day: number | null = null
     let cls = 'planned'
     let dateText = ''
+    let statusNote = ''
     if (done) {
       const actual = item.doneDate && item.doneDate.startsWith(monthPrefix)
         ? dayOf(item.doneDate)
@@ -120,18 +128,44 @@ const rows = computed(() => {
       day = actual ?? planDay
       cls = 'done'
       dateText = item.doneDate ? `完成 ${item.doneDate.slice(5)}` : '已完成'
+      statusNote = `已完成: ${item.doneDate || '—'}`
+    } else if (item.status === 'cancelled') {
+      // 已取消：灰色，点标在取消时间（最准确，次选更新时间，再次计划日期）；皆无则只显示行不画点
+      cls = 'cancelled'
+      const cancelDay = item.cancelledAt && item.cancelledAt.startsWith(monthPrefix)
+        ? dayOf(item.cancelledAt)
+        : null
+      const updatedDay = item.updatedAt && item.updatedAt.startsWith(monthPrefix)
+        ? dayOf(item.updatedAt)
+        : null
+      if (cancelDay != null) {
+        day = cancelDay
+        dateText = `取消 ${item.cancelledAt!.slice(5, 10)}`
+      } else if (updatedDay != null) {
+        day = updatedDay
+        dateText = `取消 ${item.updatedAt!.slice(5, 10)}`
+      } else if (planDay != null) {
+        day = planDay
+        dateText = `取消 ${item.planCompleteDate!.slice(5, 10)}`
+      }
+      statusNote = '已取消'
     } else if (planDay != null) {
       day = planDay
       const overdue = item.planCompleteDate! < todayStr
       cls = overdue ? 'overdue' : 'planned'
       dateText = (overdue ? '逾期 ' : '计划 ') + item.planCompleteDate!.slice(5)
+      statusNote = overdue ? '已逾期未完成' : '进行中'
+    } else {
+      statusNote = '未设置计划完成时间'
     }
     return {
       key: item.key,
       label: item.name,
       tooltip: `${item.objectiveName ? item.objectiveName + ' / ' : ''}${item.name}\n` +
         (item.planCompleteDate ? `计划完成: ${item.planCompleteDate}\n` : '') +
-        (done ? `已完成: ${item.doneDate || '—'}` : (planDay != null ? (item.planCompleteDate! < todayStr ? '已逾期未完成' : '进行中') : '未设置计划完成时间')),
+        (item.status === 'cancelled'
+          ? `已取消${item.cancelReason ? '：' + item.cancelReason : ''}`
+          : statusNote),
       day: day == null ? null : Math.min(Math.max(day, 1), daysInMonth.value),
       cls,
       dateText
@@ -191,6 +225,7 @@ const isWeekend = (day: number) => {
 .dot-done { background-color: #16a34a; }
 .dot-overdue { background-color: #dc2626; }
 .dot-planned { background-color: #2563eb; }
+.dot-cancelled { background-color: #94a3b8; }
 
 .ktl-empty {
   text-align: center;
@@ -304,6 +339,7 @@ const isWeekend = (day: number) => {
 .ktl-dot.dot-done { background-color: #16a34a; }
 .ktl-dot.dot-overdue { background-color: #dc2626; }
 .ktl-dot.dot-planned { background-color: #2563eb; }
+.ktl-dot.dot-cancelled { background-color: #94a3b8; }
 
 .ktl-date {
   position: absolute;
@@ -318,6 +354,7 @@ const isWeekend = (day: number) => {
 .ktl-date.text-done { color: #16a34a; }
 .ktl-date.text-overdue { color: #dc2626; }
 .ktl-date.text-planned { color: #2563eb; }
+.ktl-date.text-cancelled { color: #94a3b8; }
 .ktl-nodate {
   position: absolute;
   top: 50%;

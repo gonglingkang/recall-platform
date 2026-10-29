@@ -27,6 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 
@@ -142,6 +143,12 @@ public class KeyResultServiceImpl implements KeyResultService {
         validateTransition(current, target);
 
         kr.setStatus(target.getValue());
+        // 取消时间：进入已取消写 now，离开清空（记录最后一次取消时刻，语义对齐 doneAt）
+        if (target == KeyResultStatus.CANCELLED) {
+            kr.setCancelledAt(LocalDateTime.now());
+        } else {
+            kr.setCancelledAt(null);
+        }
         if (target == KeyResultStatus.DONE) {
             // ->已完成：已有 completeDate 不覆盖，否则填当天；清空取消原因
             if (kr.getCompleteDate() == null) {
@@ -362,6 +369,7 @@ public class KeyResultServiceImpl implements KeyResultService {
                 .planCompleteDate(kr.getPlanCompleteDate())
                 .completeDate(kr.getCompleteDate())
                 .cancelReason(kr.getCancelReason())
+                .cancelledAt(kr.getCancelledAt())
                 .sprintIds(sprintIds == null ? Collections.emptyList() : sprintIds)
                 .records(records == null ? Collections.emptyList() : records)
                 .build();

@@ -5,6 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -37,6 +38,12 @@ public class KeyResultVO {
 
     @Schema(description = "取消原因(状态为已取消时填)")
     private String cancelReason;
+
+    @Schema(description = "取消时间(状态为已取消时填,后端管理)")
+    private LocalDateTime cancelledAt;
+
+    @Schema(description = "最近更新时间")
+    private LocalDateTime updatedAt;
 
     @Schema(description = "关联的冲刺任务ID列表")
     private List<Long> sprintIds;
