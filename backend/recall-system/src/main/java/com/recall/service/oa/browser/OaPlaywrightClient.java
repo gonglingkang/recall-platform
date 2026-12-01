@@ -84,11 +84,18 @@ public class OaPlaywrightClient {
                 BrowserContext context = browser.newContext(new Browser.NewContextOptions().setLocale("zh-CN"));
                 Page page = context.newPage();
                 page.setDefaultTimeout(30_000);
+                context.setDefaultTimeout(30_000);
                 // OA 页面注册了 beforeunload 离开确认；Playwright 默认 dismiss（=取消导航），
-                // 会阻断暂存后的跳转检测，这里统一自动接受
+                // 会阻断暂存后的跳转检测，这里统一自动接受。
+                // 其余弹窗（alert/confirm/prompt）也必须处理：注册监听后所有弹窗都需被处理，
+                // 未处理的弹窗会保持打开并无限阻塞后续所有操作（填表挂死、超时不生效），
+                // 直接关闭并记录文本用于定位
                 context.onDialog(dialog -> {
                     if ("beforeunload".equals(dialog.type())) {
                         dialog.accept();
+                    } else {
+                        log.warn("OA 页面出现未预期弹窗({})，已自动关闭: {}", dialog.type(), dialog.message());
+                        dialog.dismiss();
                     }
                 });
 
