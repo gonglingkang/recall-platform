@@ -11,6 +11,7 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.util.function.Consumer;
 
 /**
  * OA 同步异步执行器。
@@ -37,15 +38,16 @@ public class OaSyncExecutor {
      * @param password  OA 密码明文
      * @param plan      整周填写计划
      * @param headless  是否无头
-     * @param onDone    结束回调（释放进程内并发锁）
+     * @param onDone    结束回调，入参为本次是否已成功暂存到 OA（释放进程内并发锁等收尾）
      */
     @Async("oaSyncTaskExecutor")
     public void execute(Long logId, String baseUrl, String username, String password,
-                        OaContentBuilder.WeekPlan plan, boolean headless, Runnable onDone) {
+                        OaContentBuilder.WeekPlan plan, boolean headless, Consumer<Boolean> onDone) {
         Exception lastError = null;
-        // 同步范围标注（仅某天/整周），写入日志 step 便于用户识别
-        String scope = plan.days().size() == 1
-                ? "（仅" + plan.days().get(0).date() + "）" : "（整周）";
+        // 只有本次真的「暂存待办」成功才算写入；协同已不在待办（判定已提交）与失败都不算
+        boolean synced = false;
+        // 同步范围标注（仅某天/某几天/整周），写入日志 step 便于用户识别
+        String scope = plan.scopeLabel();
         try {
             for (int attempt = 1; attempt <= 2; attempt++) {
                 try {
@@ -57,6 +59,7 @@ public class OaSyncExecutor {
                             step -> updateStep(logId, step + scope),
                             meta -> saveMeta(logId, meta));
                     finish(logId, OaSyncStatus.SUCCESS, "暂存待办完成" + scope, null);
+                    synced = true;
                     log.info("OA 同步成功: logId={}, scope={}", logId, scope);
                     return;
                 } catch (OaPlaywrightClient.CollabNotFoundException ce) {
@@ -78,7 +81,7 @@ public class OaSyncExecutor {
                     : (lastError.getMessage() == null ? lastError.getClass().getSimpleName() : lastError.getMessage());
             finish(logId, OaSyncStatus.FAILED, "同步失败", msg);
         } finally {
-            onDone.run();
+            onDone.accept(synced);
         }
     }
 

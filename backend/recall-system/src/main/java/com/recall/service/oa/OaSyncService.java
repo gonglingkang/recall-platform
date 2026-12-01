@@ -4,7 +4,9 @@ import com.recall.enums.OaSyncTriggerType;
 import com.recall.vo.oa.OaSyncLogVO;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * OA 同步 Service。
@@ -22,16 +24,22 @@ public interface OaSyncService {
      * <p>
      * 校验：OA 配置完整（4801）、同周无进行中任务（4802）、仅本周/上周（4804）。
      *
-     * @param userId   用户
-     * @param anyDate  该周任一日期（用于定位平台周，周一为起始）
-     * @param trigger  触发方式
-     * @param onlyDate 仅同步该天的日报（自动同步场景）；null=整周重填（手动按钮兜底）
+     * @param userId      用户
+     * @param anyDate     该周任一日期（用于定位平台周，周一为起始）
+     * @param trigger     触发方式
+     * @param onlyDates   仅同步这些日期（自动同步场景，不在 anyDate 所在周内的忽略）；null=整周重填（手动按钮兜底）
+     * @param afterFinish 同步结束后的回调，入参为是否已成功暂存到 OA，在异步线程执行；可为 null。
+     *                    未进入异步（无内容无需同步）或触发失败时不回调，由调用方按需接着处理后续批次
      * @return 同步日志视图（status=运行中）
      */
-    OaSyncLogVO startSync(Long userId, LocalDate anyDate, OaSyncTriggerType trigger, LocalDate onlyDate);
+    OaSyncLogVO startSync(Long userId, LocalDate anyDate, OaSyncTriggerType trigger,
+                          Collection<LocalDate> onlyDates, Consumer<Boolean> afterFinish);
 
     /**
      * 查询某周最新一条同步日志。
+     * <p>
+     * 截止时间每周固定：最新一条日志若没读到表单（失败在打开表单之前），沿用该周最近一次读到的截止时间，
+     * 避免周栏的「待OA提交 / 已过截止」提醒随一次失败而消失。
      *
      * @param userId  用户
      * @param anyDate 该周任一日期

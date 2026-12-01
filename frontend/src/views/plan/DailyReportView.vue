@@ -97,8 +97,8 @@
                 class="week-sync-status"
                 :class="syncStatusClass(weekKeyOf(group))"
               >
-                <!-- 提交提醒（常驻，不随同步动作状态隐藏） -->
-                <template v-if="syncStates[weekKeyOf(group)].status === 'success'">
+                <!-- 提交提醒（常驻，不随同步动作状态隐藏；最新一条是失败时也照常显示——请假等 OA 审批期间每天会重试） -->
+                <template v-if="syncStates[weekKeyOf(group)].status !== 'running'">
                   <span v-if="syncStates[weekKeyOf(group)].oaSubmitted">已在OA提交</span>
                   <span v-else-if="syncStates[weekKeyOf(group)].deadlineOverdue" class="week-sync-error">
                     已过截止 {{ formatShortTime(syncStates[weekKeyOf(group)].deadline) }}
@@ -206,12 +206,12 @@
                 </span>
               </span>
 
-              <!-- 打卡时间缺失的异常考勤才提供重抓（迟到/早退类 OA 数据本身正确，重抓无意义） -->
+              <!-- 打卡时间缺失、或被记成缺勤的异常考勤提供重抓（迟到/早退类 OA 数据本身正确，重抓无意义） -->
               <button
-                v-if="day.attendance && day.attendance.attendanceResult === '异常' && !day.leave && (!day.attendance.clockIn || !day.attendance.clockOut)"
+                v-if="!day.leave && canRefetchAttendance(day.attendance)"
                 class="attendance-refetch-btn"
                 :disabled="attendanceRefetching[day.dateStr]"
-                :title="attendanceRefetching[day.dateStr] ? '正在从 OA 重新抓取该日考勤…' : '打卡时间缺失？点击从 OA 重新抓取该日打卡记录'"
+                :title="attendanceRefetching[day.dateStr] ? '正在从 OA 重新抓取该日考勤…' : '从 OA 重新抓取该日考勤（请假刚审批通过时，点一下可马上识别）'"
                 @click="refetchAttendance(day.dateStr)"
               >
                 <span v-if="attendanceRefetching[day.dateStr]" class="week-sync-spinner" style="width: 10px; height: 10px; border-width: 1.5px;"></span>
@@ -1009,6 +1009,15 @@ const isLoadingReports = ref(false)
 // ===================== 异常考勤单日重抓 =====================
 const attendanceRefetching = reactive<Record<string, boolean>>({})
 
+/**
+ * 哪些异常考勤提供「重新获取」：打卡时间缺失，或被记成缺勤。
+ * 请假审批通过前 OA 先把那天记成缺勤，审批后点一下即可马上识别并同步；
+ * 迟到/早退类 OA 数据本身正确，重抓无意义，不提供。
+ */
+const canRefetchAttendance = (attendance: any) =>
+  !!attendance && attendance.attendanceResult === '异常' &&
+  (!attendance.clockIn || !attendance.clockOut || String(attendance.attendanceStatus || '').includes('缺勤'))
+
 const refetchAttendance = async (dateStr: string) => {
   if (attendanceRefetching[dateStr]) return
   attendanceRefetching[dateStr] = true
@@ -1086,6 +1095,8 @@ const saveLeave = async () => {
     leaveModal.isOpen = false
     const event = new CustomEvent('app-toast', { detail: { text: `${leaveModal.dayLabel}请假记录已保存！` } })
     window.dispatchEvent(event)
+    // 请假保存同样会触发后端自动同步（仅保存的那天），同步状态在周栏展示
+    setTimeout(() => pollStatus(mondayOfDateStr(leaveModal.dateStr)), 3000)
   } catch (err) {
     console.error('Failed to save leave:', err)
     const event = new CustomEvent('app-toast', { detail: { text: '保存失败，请稍后重试。', type: 'error' } })
@@ -1101,6 +1112,8 @@ const deleteLeave = async () => {
     leaveModal.isOpen = false
     const event = new CustomEvent('app-toast', { detail: { text: `${leaveModal.dayLabel}请假记录已取消！` } })
     window.dispatchEvent(event)
+    // 取消请假也会触发后端自动同步，周栏跟着刷新同步状态
+    setTimeout(() => pollStatus(mondayOfDateStr(leaveModal.dateStr)), 3000)
   } catch (err) {
     console.error('Failed to delete leave:', err)
     const event = new CustomEvent('app-toast', { detail: { text: '取消失败，请稍后重试。', type: 'error' } })
@@ -1422,12 +1435,29 @@ const scheduleWeekActionHide = (key: string) => {
   }, 15_000))
 }
 
+/** 由同步日志推出该周的提交提醒标识（截止时间 / 是否已在 OA 提交 / 待提交 / 已过截止） */
+const remindFlagsOf = (key: string, log: OaSyncLog) => {
+  const deadline = log.deadline || undefined
+  const oaSubmitted = log.oaSubmitted === true
+  const now = new Date()
+  const [wy, wm, wd] = key.split('-').map(Number)
+  // 该周的下周一 = weekStart + 7 天（进入下一周仍未提交 → 需要提交）
+  const nextWeekStart = new Date(wy, wm - 1, wd + 7)
+  const deadlineAt = deadline ? new Date(deadline) : null
+  return {
+    deadline,
+    oaSubmitted,
+    needSubmit: !oaSubmitted && now.getTime() >= nextWeekStart.getTime(),
+    deadlineOverdue: !oaSubmitted && !!deadlineAt && now.getTime() > deadlineAt.getTime()
+  }
+}
+
 const applyLog = (key: string, log: OaSyncLog | null) => {
   if (!log) return
   // 残留「运行中」日志兜底：开始超 10 分钟仍运行中视为进程中断，直接按失败展示（可重试）
   if (log.status === OA_SYNC_STATUS.RUNNING && log.startTime &&
       Date.now() - new Date(log.startTime).getTime() > 10 * 60 * 1000) {
-    syncStates[key] = { status: 'failed', errorMsg: '同步中断（超时），请重试' }
+    syncStates[key] = { status: 'failed', errorMsg: '同步中断（超时），请重试', ...remindFlagsOf(key, log) }
     return
   }
   if (log.status === OA_SYNC_STATUS.RUNNING) {
@@ -1438,25 +1468,13 @@ const applyLog = (key: string, log: OaSyncLog | null) => {
     return
   }
   if (log.status === OA_SYNC_STATUS.FAILED) {
-    syncStates[key] = { status: 'failed', errorMsg: log.errorMsg || '未知原因' }
+    // 失败同样带出提醒标识：请假等 OA 审批期间每天自动重试，最新一条常是失败，提交提醒不能跟着消失
+    syncStates[key] = { status: 'failed', errorMsg: log.errorMsg || '未知原因', ...remindFlagsOf(key, log) }
     scheduleWeekActionHide(key)
     return
   }
-  // 成功：结合截止时间与 OA 提交状态生成提醒标识
-  const deadline = log.deadline || undefined
-  const oaSubmitted = log.oaSubmitted === true
-  const now = new Date()
-  const [wy, wm, wd] = key.split('-').map(Number)
-  // 该周的下周一 = weekStart + 7 天（进入下一周仍未提交 → 需要提交）
-  const nextWeekStart = new Date(wy, wm - 1, wd + 7)
-  const deadlineAt = deadline ? new Date(deadline) : null
-  syncStates[key] = {
-    status: 'success',
-    deadline,
-    oaSubmitted,
-    needSubmit: !oaSubmitted && now.getTime() >= nextWeekStart.getTime(),
-    deadlineOverdue: !oaSubmitted && !!deadlineAt && now.getTime() > deadlineAt.getTime()
-  }
+  // 成功
+  syncStates[key] = { status: 'success', ...remindFlagsOf(key, log) }
   scheduleWeekActionHide(key)
 }
 

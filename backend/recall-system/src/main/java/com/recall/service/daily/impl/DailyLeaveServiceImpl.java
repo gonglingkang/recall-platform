@@ -1,6 +1,7 @@
 package com.recall.service.daily.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.recall.common.api.ResultCode;
 import com.recall.common.context.UserContextHolder;
 import com.recall.common.exception.BusinessException;
@@ -16,8 +17,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.Collection;
 import java.util.Collections;
@@ -50,7 +53,11 @@ public class DailyLeaveServiceImpl implements DailyLeaveService {
 
     @Override
     public DailyLeaveVO save(LocalDate date, DailyLeaveSaveReq req) {
-        return save(UserContextHolder.requireUserId(), date, req);
+        Long userId = UserContextHolder.requireUserId();
+        DailyLeaveVO vo = save(userId, date, req);
+        // 用户操作才发布变更事件（驱动 OA 自动同步）；单条写不开事务，监听侧无事务时立即消费
+        eventPublisher.publishEvent(new DailyChangedEvent(userId, date));
+        return vo;
     }
 
     @Override
@@ -77,6 +84,8 @@ public class DailyLeaveServiceImpl implements DailyLeaveService {
         record.setLeaveType(type.getCode());
         record.setPeriod(period.getCode());
         record.setReason(normalizeReason(req.getReason()));
+        // 请假内容有变动（含手动录入）：OA 里可能还是旧值或没填，重新视为「未写入」
+        record.setOaSyncedAt(null);
         if (record.getId() == null) {
             dailyLeaveRecordMapper.insert(record);
             log.info("创建请假记录: userId={}, date={}, type={}, period={}", userId, date, type, period);
@@ -84,7 +93,6 @@ public class DailyLeaveServiceImpl implements DailyLeaveService {
             dailyLeaveRecordMapper.updateById(record);
             log.info("更新请假记录: userId={}, date={}, type={}, period={}", userId, date, type, period);
         }
-        eventPublisher.publishEvent(new DailyChangedEvent(userId, date));
         return toVO(record);
     }
 
@@ -130,6 +138,32 @@ public class DailyLeaveServiceImpl implements DailyLeaveService {
                 .eq(DailyLeaveRecord::getUserId, userId)
                 .in(DailyLeaveRecord::getLeaveDate, dates));
         return records.stream().collect(Collectors.toMap(DailyLeaveRecord::getLeaveDate, r -> r));
+    }
+
+    @Override
+    public List<LocalDate> listOaSyncPending(Long userId, LocalDate start, LocalDate end) {
+        return dailyLeaveRecordMapper.selectList(new LambdaQueryWrapper<DailyLeaveRecord>()
+                        .eq(DailyLeaveRecord::getUserId, userId)
+                        .between(DailyLeaveRecord::getLeaveDate, start, end)
+                        .isNull(DailyLeaveRecord::getOaSyncedAt)
+                        .orderByAsc(DailyLeaveRecord::getLeaveDate))
+                .stream().map(DailyLeaveRecord::getLeaveDate).toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void markOaSynced(Long userId, Collection<LeaveSnapshot> snapshots) {
+        LocalDateTime syncedAt = LocalDateTime.now();
+        for (LeaveSnapshot snapshot : snapshots) {
+            // 只标记与同步内容完全一致、且尚未标记的那一天（一天一条，逐天更新）
+            dailyLeaveRecordMapper.update(null, new LambdaUpdateWrapper<DailyLeaveRecord>()
+                    .eq(DailyLeaveRecord::getUserId, userId)
+                    .eq(DailyLeaveRecord::getLeaveDate, snapshot.leaveDate())
+                    .eq(DailyLeaveRecord::getLeaveType, snapshot.leaveType())
+                    .eq(DailyLeaveRecord::getPeriod, snapshot.period())
+                    .isNull(DailyLeaveRecord::getOaSyncedAt)
+                    .set(DailyLeaveRecord::getOaSyncedAt, syncedAt));
+        }
     }
 
     @Override

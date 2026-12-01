@@ -43,7 +43,7 @@ public class OaSyncController {
     public Result<OaSyncLogVO> trigger(@Parameter(description = "该周任一日期 YYYY-MM-DD")
                                        @PathVariable @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate date) {
         Long userId = UserContextHolder.requireUserId();
-        return Result.ok(oaSyncService.startSync(userId, date, OaSyncTriggerType.MANUAL, null));
+        return Result.ok(oaSyncService.startSync(userId, date, OaSyncTriggerType.MANUAL, null, null));
     }
 
     @Operation(summary = "查询某周同步状态", description = "返回该周最新一条同步日志；从未同步返回 data=null")
@@ -70,7 +70,7 @@ public class OaSyncController {
         return Result.ok(oaSyncService.listLogs(userId, limit));
     }
 
-    @Operation(summary = "手动触发考勤抓取", description = "补抓近7天缺失的打卡记录（每天08:00也会自动抓取）；同步执行，人数多时耗时较长")
+    @Operation(summary = "手动触发考勤抓取", description = "补抓缺失的打卡记录、跟进请假并同步到 OA（每天08:00也会自动执行）；同步执行，人数多时耗时较长")
     @PostMapping("/attendance/trigger")
     public Result<Integer> triggerAttendance() {
         return Result.ok(oaAttendanceSyncService.syncAll());

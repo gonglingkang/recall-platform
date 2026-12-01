@@ -1,6 +1,8 @@
 package com.recall.entity.daily;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.recall.entity.BaseEntity;
@@ -8,6 +10,7 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
  * 日报请假记录实体。
@@ -38,4 +41,11 @@ public class DailyLeaveRecord extends BaseEntity {
 
     /** 请假事由（选填，仅作查看记录） */
     private String reason;
+
+    /**
+     * 该天请假成功写入 OA 工时的时间；null = 尚未写入（每日重试直到成功）。
+     * 请假被修改时要重新置空，而 updateById 默认跳过 null 字段，故更新策略设为 ALWAYS。
+     */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
+    private LocalDateTime oaSyncedAt;
 }

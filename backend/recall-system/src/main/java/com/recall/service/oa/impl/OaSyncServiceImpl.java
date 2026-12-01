@@ -14,6 +14,7 @@ import com.recall.service.oa.OaContentBuilder;
 import com.recall.service.oa.OaSyncService;
 import com.recall.service.oa.browser.OaSyncExecutor;
 import com.recall.service.oa.browser.OaUserLockManager;
+import com.recall.service.daily.DailyLeaveService;
 import com.recall.vo.oa.OaSyncLogVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,7 +25,9 @@ import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * OA 同步 Service 实现。
@@ -56,8 +59,12 @@ public class OaSyncServiceImpl implements OaSyncService {
     /** OA 浏览器用户级互斥锁（与考勤抓取共用，防 OA 单点登录互踢） */
     private final OaUserLockManager oaUserLockManager;
 
+    /** 同步成功后标记请假「已写入 OA」 */
+    private final DailyLeaveService dailyLeaveService;
+
     @Override
-    public OaSyncLogVO startSync(Long userId, LocalDate anyDate, OaSyncTriggerType trigger, LocalDate onlyDate) {
+    public OaSyncLogVO startSync(Long userId, LocalDate anyDate, OaSyncTriggerType trigger,
+                                 Collection<LocalDate> onlyDates, Consumer<Boolean> afterFinish) {
         LocalDate weekStart = anyDate.with(DayOfWeek.MONDAY);
         // OA 工时填报有时效：仅本周与上周的协同还在待办可填，更早的周不予同步
         LocalDate thisWeek = LocalDate.now().with(DayOfWeek.MONDAY);
@@ -96,7 +103,7 @@ public class OaSyncServiceImpl implements OaSyncService {
             oaSyncLogMapper.insert(logRow);
 
             try {
-                OaContentBuilder.WeekPlan plan = oaContentBuilder.buildWeekPlan(userId, weekStart, config, onlyDate);
+                OaContentBuilder.WeekPlan plan = oaContentBuilder.buildWeekPlan(userId, weekStart, config, onlyDates);
                 if (plan.days().isEmpty()) {
                     finish(logRow, OaSyncStatus.SUCCESS, "该日期无日报与请假内容，无需同步", null);
                     // 未移交异步任务，须就地释放锁（否则后续所有同步都会 4802）
@@ -105,7 +112,7 @@ public class OaSyncServiceImpl implements OaSyncService {
                 }
                 String password = AesCipher.decrypt(config.getPasswordCipher(), cryptoKey);
                 oaSyncExecutor.execute(logRow.getId(), config.getOaBaseUrl(), config.getUsername(), password,
-                        plan, headless, () -> oaUserLockManager.unlock(userId));
+                        plan, headless, synced -> finishAndNotify(userId, plan, synced, afterFinish));
                 return toVO(logRow);
             } catch (BusinessException e) {
                 finish(logRow, OaSyncStatus.FAILED, "准备同步", e.getMessage());
@@ -132,7 +139,17 @@ public class OaSyncServiceImpl implements OaSyncService {
                 .eq(OaSyncLog::getWeekStart, weekStart)
                 .orderByDesc(OaSyncLog::getId)
                 .last("LIMIT 1"));
-        return latest == null ? null : toVO(latest);
+        if (latest == null) {
+            return null;
+        }
+        // 截止时间每周固定：最新一条日志没读到表单（如失败在打开表单之前）时沿用该周最近一次读到的值
+        if (latest.getDeadline() == null) {
+            OaSyncLog withDeadline = latestWithDeadline(userId, weekStart);
+            if (withDeadline != null) {
+                latest.setDeadline(withDeadline.getDeadline());
+            }
+        }
+        return toVO(latest);
     }
 
     @Override
@@ -170,6 +187,38 @@ public class OaSyncServiceImpl implements OaSyncService {
 
     // ===================== 辅助 =====================
 
+    /**
+     * 异步同步结束后的收尾（在同步线程执行）：先释放用户锁，再标记请假、通知调用方。
+     * 锁必须先释放——调用方通常在回调里接着触发该用户的下一批同步。
+     *
+     * @param synced 本次是否已成功暂存到 OA
+     */
+    private void finishAndNotify(Long userId, OaContentBuilder.WeekPlan plan, boolean synced,
+                                 Consumer<Boolean> afterFinish) {
+        oaUserLockManager.unlock(userId);
+        if (synced) {
+            markLeavesSynced(userId, plan);
+        }
+        if (afterFinish != null) {
+            afterFinish.accept(synced);
+        }
+    }
+
+    /**
+     * 同步成功后，把计划里的请假标记为「已写入 OA」。标记失败不影响已完成的同步，下次定时任务会重试。
+     */
+    private void markLeavesSynced(Long userId, OaContentBuilder.WeekPlan plan) {
+        List<DailyLeaveService.LeaveSnapshot> snapshots = plan.leaveSnapshots();
+        if (snapshots.isEmpty()) {
+            return;
+        }
+        try {
+            dailyLeaveService.markOaSynced(userId, snapshots);
+        } catch (Exception e) {
+            log.error("OA 同步成功但标记请假「已写入」失败: userId={}, weekStart={}", userId, plan.weekStart(), e);
+        }
+    }
+
     private void validateConfig(OaUserConfig config) {
         if (config == null || isBlank(config.getOaBaseUrl()) || isBlank(config.getUsername())
                 || isBlank(config.getPasswordCipher()) || isBlank(config.getDevProjectName())
@@ -197,13 +246,18 @@ public class OaSyncServiceImpl implements OaSyncService {
      * （最新一条可能是未读到表单就失败的日志，deadline 为空不代表该周没有截止时间）。
      */
     private boolean isDeadlinePassed(Long userId, LocalDate weekStart) {
-        OaSyncLog withDeadline = oaSyncLogMapper.selectOne(new LambdaQueryWrapper<OaSyncLog>()
+        OaSyncLog withDeadline = latestWithDeadline(userId, weekStart);
+        return withDeadline != null && LocalDateTime.now().isAfter(withDeadline.getDeadline());
+    }
+
+    /** 该周日志中最近一条带截止时间的记录（最新一条可能没读到表单就失败了，deadline 为空） */
+    private OaSyncLog latestWithDeadline(Long userId, LocalDate weekStart) {
+        return oaSyncLogMapper.selectOne(new LambdaQueryWrapper<OaSyncLog>()
                 .eq(OaSyncLog::getUserId, userId)
                 .eq(OaSyncLog::getWeekStart, weekStart)
                 .isNotNull(OaSyncLog::getDeadline)
                 .orderByDesc(OaSyncLog::getId)
                 .last("LIMIT 1"));
-        return withDeadline != null && LocalDateTime.now().isAfter(withDeadline.getDeadline());
     }
 
     private void markStaleRunning(Long userId, LocalDate weekStart) {

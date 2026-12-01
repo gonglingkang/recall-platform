@@ -13,9 +13,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -65,17 +69,47 @@ public class OaContentBuilder {
      *
      * @param weekStart 平台周起始（周一）
      * @param days      有内容的天（无日报且无请假的天不出现）
+     * @param onlyDates 仅同步的日期（null=整周），只用于同步范围标注
      */
-    public record WeekPlan(LocalDate weekStart, List<DayFillPlan> days) {
+    public record WeekPlan(LocalDate weekStart, List<DayFillPlan> days, Set<LocalDate> onlyDates) {
+
+        /** 范围标注里多日期的格式：oa_sync_logs.step 仅 50 字符，放不下多个完整日期 */
+        private static final DateTimeFormatter SHORT_DATE = DateTimeFormatter.ofPattern("MM-dd");
+
+        /**
+         * 同步范围标注（写同步日志 step，便于用户识别）：整周 / 仅某天 / 仅某几天。
+         *
+         * @return 形如「（整周）」「（仅2026-11-26）」「（仅11-26、11-27）」
+         */
+        public String scopeLabel() {
+            if (days.size() == 1) {
+                return "（仅" + days.get(0).date() + "）";
+            }
+            if (onlyDates == null || days.isEmpty()) {
+                return "（整周）";
+            }
+            String dates = days.stream().map(d -> SHORT_DATE.format(d.date()))
+                    .collect(Collectors.joining("、"));
+            return "（仅" + dates + "）";
+        }
+        /**
+         * 计划采用的请假快照（无请假的天不在其中），供同步成功后按内容标记「已写入 OA」。
+         *
+         * @return 请假快照列表
+         */
+        public List<DailyLeaveService.LeaveSnapshot> leaveSnapshots() {
+            return days.stream().map(DayFillPlan::leave).filter(Objects::nonNull).toList();
+        }
     }
 
     /**
      * 单日填写计划。
      *
-     * @param date 填报日期
-     * @param rows 该天的行（半天请假为 2 行）
+     * @param date  填报日期
+     * @param rows  该天的行（半天请假为 2 行）
+     * @param leave 该天请假在生成计划时的快照（类型 + 时段）；无请假为 null
      */
-    public record DayFillPlan(LocalDate date, List<FillRow> rows) {
+    public record DayFillPlan(LocalDate date, List<FillRow> rows, DailyLeaveService.LeaveSnapshot leave) {
     }
 
     /**
@@ -92,14 +126,16 @@ public class OaContentBuilder {
     /**
      * 构建填写计划。
      *
-     * @param userId    用户
-     * @param weekStart 平台周起始（周一）
-     * @param config    OA 配置（取研发/请假项目名）
-     * @param onlyDate  仅构建该天的计划（自动同步场景，null=整周）
-     * @return 填写计划（仅含有内容的天）
+     * @param userId     用户
+     * @param weekStart  平台周起始（周一）
+     * @param config     OA 配置（取研发/请假项目名）
+     * @param onlyDates  仅构建这些日期的计划（自动同步场景）；null 或空=整周
+     * @return 填写计划（仅含有内容的天；不在本周周一~周五内的日期忽略）
      */
-    public WeekPlan buildWeekPlan(Long userId, LocalDate weekStart, OaUserConfig config, LocalDate onlyDate) {
+    public WeekPlan buildWeekPlan(Long userId, LocalDate weekStart, OaUserConfig config,
+                                  Collection<LocalDate> onlyDates) {
         LocalDate end = weekStart.plusDays(WORKDAY_COUNT - 1L);
+        Set<LocalDate> only = (onlyDates == null || onlyDates.isEmpty()) ? null : Set.copyOf(onlyDates);
         List<DailyReport> reports = dailyReportService.listByDateRange(userId, weekStart, end);
         Map<LocalDate, DailyReport> reportByDate = reports.stream()
                 .collect(Collectors.toMap(DailyReport::getReportDate, Function.identity()));
@@ -112,7 +148,7 @@ public class OaContentBuilder {
         List<DayFillPlan> days = new ArrayList<>();
         for (int i = 0; i < WORKDAY_COUNT; i++) {
             LocalDate date = weekStart.plusDays(i);
-            if (onlyDate != null && !date.equals(onlyDate)) {
+            if (only != null && !only.contains(date)) {
                 continue;
             }
             DailyReport report = reportByDate.get(date);
@@ -120,10 +156,12 @@ public class OaContentBuilder {
             DailyLeaveRecord leave = leaveByDate.get(date);
             List<FillRow> rows = buildDayRows(date, leave, content, config);
             if (!rows.isEmpty()) {
-                days.add(new DayFillPlan(date, rows));
+                DailyLeaveService.LeaveSnapshot snapshot = leave == null ? null
+                        : new DailyLeaveService.LeaveSnapshot(date, leave.getLeaveType(), leave.getPeriod());
+                days.add(new DayFillPlan(date, rows, snapshot));
             }
         }
-        return new WeekPlan(weekStart, days);
+        return new WeekPlan(weekStart, days, only);
     }
 
     /**

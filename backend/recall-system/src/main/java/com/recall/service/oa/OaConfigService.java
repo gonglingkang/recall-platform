@@ -4,6 +4,8 @@ import com.recall.dto.oa.OaConfigSaveReq;
 import com.recall.entity.oa.OaUserConfig;
 import com.recall.vo.oa.OaConfigVO;
 
+import java.util.List;
+
 /**
  * OA 对接配置 Service。
  * <p>
@@ -45,4 +47,12 @@ public interface OaConfigService {
      * @return 配置实体；未配置返回 null
      */
     OaUserConfig loadByUserId(Long userId);
+
+    /**
+     * 查询全部用户的配置实体（含密文），供考勤定时抓取遍历用户。
+     * <p>仅内部调用，不对外暴露。
+     *
+     * @return 配置实体列表
+     */
+    List<OaUserConfig> listAll();
 }

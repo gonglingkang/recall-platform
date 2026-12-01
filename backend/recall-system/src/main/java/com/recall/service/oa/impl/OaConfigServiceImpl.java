@@ -93,6 +93,11 @@ public class OaConfigServiceImpl implements OaConfigService {
         return list.isEmpty() ? null : list.get(0);
     }
 
+    @Override
+    public List<OaUserConfig> listAll() {
+        return oaUserConfigMapper.selectList(new LambdaQueryWrapper<>());
+    }
+
     private static boolean isBlank(String s) {
         return s == null || s.isBlank();
     }
