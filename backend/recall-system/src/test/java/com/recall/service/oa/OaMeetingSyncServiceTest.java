@@ -5,8 +5,10 @@ import com.recall.common.api.ResultCode;
 import com.recall.common.exception.BusinessException;
 import com.recall.dto.oa.OaConfigSaveReq;
 import com.recall.entity.oa.OaUserConfig;
+import com.recall.entity.todo.Todo;
 import com.recall.service.oa.browser.OaMeetingClient;
 import com.recall.service.oa.browser.OaUserLockManager;
+import com.recall.service.todo.TodoService;
 import com.recall.vo.oa.OaMeetingVO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,8 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -51,6 +55,8 @@ class OaMeetingSyncServiceTest extends BaseTest {
     private OaConfigService oaConfigService;
     @Autowired
     private OaUserLockManager oaUserLockManager;
+    @Autowired
+    private TodoService todoService;
 
     private Long userId;
     private OaUserConfig config;
@@ -211,6 +217,98 @@ class OaMeetingSyncServiceTest extends BaseTest {
         assertThrows(BusinessException.class, () -> oaMeetingSyncService.syncUser(config));
 
         assertEquals(0, oaMeetingService.list(true).get(0).getStatus());
+    }
+
+    // ===================== 会议当天自动生成待办 =====================
+
+    @Test
+    void syncUser_meetingToday_shouldCreateTodoUnderMeetingCategory() {
+        Long categoryId = createCategory(userId, "会议事项");
+        LocalDateTime start = LocalDateTime.now().plusHours(2).withNano(0);
+        stubOneMeeting("affair-today", "事件加门订住院场景分类需求传递", start);
+
+        oaMeetingSyncService.syncUser(config);
+
+        OaMeetingVO meeting = oaMeetingService.list(true).get(0);
+        Todo todo = todoOf(meeting);
+        assertEquals("事件加门订住院场景分类需求传递", todo.getTitle());
+        assertEquals(categoryId, todo.getCategoryId(), "挂在「会议事项」分类下");
+        assertTrue(todo.getNote().contains("会议时间："));
+        assertTrue(todo.getNote().contains("24-404小会议"));
+    }
+
+    @Test
+    void syncUser_meetingTodayTwice_shouldNotCreateDuplicateTodo() {
+        createCategory(userId, "会议事项");
+        LocalDateTime start = LocalDateTime.now().plusHours(2).withNano(0);
+        stubOneMeeting("affair-today", "需求评审", start);
+
+        oaMeetingSyncService.syncUser(config);
+        Long todoId = oaMeetingService.list(true).get(0).getTodoId();
+        oaMeetingSyncService.syncUser(config);
+
+        assertEquals(todoId, oaMeetingService.list(true).get(0).getTodoId(), "同一会议复用已有待办");
+        assertEquals(1, todoService.listToday().stream().filter(t -> "需求评审".equals(t.getTitle())).count());
+    }
+
+    @Test
+    void syncUser_meetingTomorrow_shouldNotCreateTodo() {
+        createCategory(userId, "会议事项");
+        LocalDateTime start = LocalDateTime.now().plusDays(1).withNano(0);
+        stubOneMeeting("affair-tomorrow", "明天的会", start);
+
+        oaMeetingSyncService.syncUser(config);
+
+        assertNull(oaMeetingService.list(true).get(0).getTodoId(), "不是当天不生成待办");
+        assertTrue(todoService.listToday().isEmpty());
+    }
+
+    @Test
+    void cancel_meetingToday_shouldDeleteAutoTodo() {
+        createCategory(userId, "会议事项");
+        LocalDateTime start = LocalDateTime.now().plusHours(2).withNano(0);
+        stubOneMeeting("affair-today", "临时取消的会", start);
+        oaMeetingSyncService.syncUser(config);
+        OaMeetingVO meeting = oaMeetingService.list(true).get(0);
+        Todo todo = todoOf(meeting);
+
+        oaMeetingService.cancel(meeting.getId());
+
+        assertNull(todoService.findByIdForUser(userId, todo.getId()), "取消会议时清掉当天自动生成的待办");
+        assertNull(oaMeetingService.list(true).get(0).getTodoId());
+    }
+
+    @Test
+    void syncUser_meetingGoneFromOaToday_shouldCancelAndDeleteAutoTodo() {
+        createCategory(userId, "会议事项");
+        LocalDateTime start = LocalDateTime.now().plusHours(2).withNano(0);
+        stubOneMeeting("affair-today", "会被取消的会", start);
+        oaMeetingSyncService.syncUser(config);
+        OaMeetingVO meeting = oaMeetingService.list(true).get(0);
+        Todo todo = todoOf(meeting);
+
+        // 下次同步时 OA 待办里已经没有这场会
+        when(oaMeetingClient.fetchMeetings(any(), any(), any(), anyBoolean())).thenReturn(
+                new OaMeetingClient.FetchResult(List.of(), 0));
+        oaMeetingSyncService.syncUser(config);
+
+        assertEquals(1, oaMeetingService.list(true).get(0).getStatus());
+        assertNull(todoService.findByIdForUser(userId, todo.getId()), "会议取消后清掉自动生成的待办");
+    }
+
+    /** 桩一场会议（当天） */
+    private void stubOneMeeting(String key, String title, LocalDateTime start) {
+        when(oaMeetingClient.fetchMeetings(any(), any(), any(), anyBoolean())).thenReturn(
+                new OaMeetingClient.FetchResult(List.of(
+                        new OaMeetingClient.MeetingRow(key, title, start, start.plusHours(1),
+                                "24-404小会议", "谢勇伟", null, null, "龚凌康", "普通会议", null, null, null)), 1));
+    }
+
+    private Todo todoOf(OaMeetingVO meeting) {
+        assertNotNull(meeting.getTodoId(), "会议应已生成待办");
+        Todo todo = todoService.findByIdForUser(userId, meeting.getTodoId());
+        assertNotNull(todo);
+        return todo;
     }
 
     private static OaMeetingService.MeetingData data(String key, String title, LocalDateTime start) {

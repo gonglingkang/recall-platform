@@ -200,7 +200,33 @@ public class TodoServiceImpl implements TodoService {
 
     @Override
     public TodoVO create(TodoCreateReq req) {
-        Long userId = UserContextHolder.requireUserId();
+        return createInternal(UserContextHolder.requireUserId(), req);
+    }
+
+    @Override
+    public TodoVO createForUser(Long userId, TodoCreateReq req) {
+        return createInternal(userId, req);
+    }
+
+    @Override
+    public Todo findTodayByTitle(Long userId, String title) {
+        LocalDate today = LocalDate.now();
+        return todoMapper.selectOne(new LambdaQueryWrapper<Todo>()
+                .eq(Todo::getUserId, userId)
+                .eq(Todo::getTitle, title)
+                .ge(Todo::getCreatedAt, today.atStartOfDay())
+                .lt(Todo::getCreatedAt, today.plusDays(1).atStartOfDay())
+                .orderByAsc(Todo::getId)
+                .last("LIMIT 1"));
+    }
+
+    @Override
+    public Todo findByIdForUser(Long userId, Long id) {
+        Todo todo = todoMapper.selectById(id);
+        return todo == null || !userId.equals(todo.getUserId()) ? null : todo;
+    }
+
+    private TodoVO createInternal(Long userId, TodoCreateReq req) {
         // 当天同名待办重复校验（按 createdAt 自然日）
         checkTitleDuplicateToday(userId, req.getTitle(), null);
 
@@ -273,7 +299,15 @@ public class TodoServiceImpl implements TodoService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void delete(Long id) {
-        loadOwned(id);
+        deleteForUser(UserContextHolder.requireUserId(), id);
+    }
+
+    @Override
+    public void deleteForUser(Long userId, Long id) {
+        Todo todo = todoMapper.selectById(id);
+        if (todo == null || !userId.equals(todo.getUserId())) {
+            throw new BusinessException(ResultCode.NOT_FOUND);
+        }
         // 级联清理日报关联（走 DailyReportItemTodoService 接口，不直接碰其 Mapper）
         dailyReportItemTodoService.deleteByTodoId(id);
         todoMapper.deleteById(id);

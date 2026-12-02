@@ -1,7 +1,9 @@
 package com.recall.service.oa;
 
+import com.recall.entity.oa.OaMeeting;
 import com.recall.vo.oa.OaMeetingVO;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -53,6 +55,42 @@ public interface OaMeetingService {
      * @param id 会议 ID
      */
     void cancel(Long id);
+
+    /**
+     * 查询即将开始、未取消、还没生成待办的会议（供自动生成会议待办用）。
+     *
+     * @param userId 用户
+     * @param from   时间下界（通常为当前时间，已开始的不再补待办）
+     * @param to     时间上界（当天结束）
+     * @return 待生成待办的会议（Service 间内部调用，不透传前端）
+     */
+    List<OaMeeting> listTodoCandidates(Long userId, LocalDateTime from, LocalDateTime to);
+
+    /**
+     * 记录会议自动生成的待办 ID。
+     *
+     * @param meetingId 会议 ID
+     * @param todoId    待办 ID
+     */
+    void bindTodo(Long meetingId, Long todoId);
+
+    /**
+     * 查询某天开始的正常会议（会议纪要关联自动匹配、手动选择用）。
+     *
+     * @param userId 用户
+     * @param date   日期
+     * @return 会议视图列表（开始时间升序）
+     */
+    List<OaMeetingVO> listByStartDate(Long userId, LocalDate date);
+
+    /**
+     * 查询指定用户的会议；不存在或不属于该用户返回 null。
+     *
+     * @param userId 用户
+     * @param id     会议 ID
+     * @return 会议实体；不存在返回 null
+     */
+    OaMeeting getForUser(Long userId, Long id);
 
     /**
      * 删除一条会议，不存在或越权统一抛 404。

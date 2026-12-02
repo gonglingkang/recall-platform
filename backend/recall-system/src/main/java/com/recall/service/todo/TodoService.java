@@ -70,6 +70,41 @@ public interface TodoService {
     TodoVO create(TodoCreateReq req);
 
     /**
+     * 为指定用户创建待办（无请求上下文场景，如 OA 会议自动生成待办）。
+     *
+     * @param userId 用户
+     * @param req    创建请求
+     * @return 创建后的待办详情
+     */
+    TodoVO createForUser(Long userId, TodoCreateReq req);
+
+    /**
+     * 查询指定用户今天创建的、标题相同的待办（自动生成前做幂等判断）。
+     *
+     * @param userId 用户
+     * @param title  标题
+     * @return 待办实体；不存在返回 null
+     */
+    com.recall.entity.todo.Todo findTodayByTitle(Long userId, String title);
+
+    /**
+     * 按 ID 查询指定用户的待办（无请求上下文场景）；不存在或不属于该用户返回 null。
+     *
+     * @param userId 用户
+     * @param id     待办 ID
+     * @return 待办实体；不存在返回 null
+     */
+    com.recall.entity.todo.Todo findByIdForUser(Long userId, Long id);
+
+    /**
+     * 删除指定用户的待办（无请求上下文场景，如会议取消后清理自动生成的待办）。
+     *
+     * @param userId 用户
+     * @param id     待办 ID
+     */
+    void deleteForUser(Long userId, Long id);
+
+    /**
      * 编辑待办。
      *
      * @param id  待办 ID

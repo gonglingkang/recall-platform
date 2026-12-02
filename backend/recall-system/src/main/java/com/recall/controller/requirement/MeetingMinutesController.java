@@ -1,6 +1,7 @@
 package com.recall.controller.requirement;
 
 import com.recall.common.api.Result;
+import com.recall.dto.requirement.MeetingMinutesBindMeetingReq;
 import com.recall.dto.requirement.MeetingMinutesBindReq;
 import com.recall.dto.requirement.MeetingMinutesQuickCreateReq;
 import com.recall.dto.requirement.MeetingMinutesSaveReq;
@@ -10,6 +11,7 @@ import com.recall.service.requirement.MeetingMinutesPushService;
 import com.recall.service.requirement.MeetingMinutesTitleService;
 import com.recall.service.requirement.RequirementDocumentService;
 import com.recall.service.requirement.RequirementService;
+import com.recall.vo.oa.OaMeetingVO;
 import com.recall.vo.requirement.MeetingMinutesRecommendVO;
 import com.recall.vo.requirement.RequirementDocumentVO;
 import com.recall.vo.requirement.RequirementVO;
@@ -55,6 +57,7 @@ public class MeetingMinutesController {
     private final RequirementService requirementService;
     private final MeetingMinutesBindRecommendService meetingMinutesBindRecommendService;
     private final MeetingMinutesTitleService meetingMinutesTitleService;
+    private final com.recall.service.oa.OaMeetingMinutesLinkService meetingMinutesLinkService;
 
     @Operation(summary = "生成需求标题", description = "把纪要标题（含日期、会议后缀）由 LLM 转写为简洁的需求标题，供快捷新建需求预填")
     @GetMapping("/generate-requirement-title")
@@ -118,6 +121,27 @@ public class MeetingMinutesController {
                                     @RequestBody @NotBlank(message = "标题不能为空") @Size(max = 200, message = "标题最长200字符") String title) {
         requirementDocumentService.updateMinuteTitle(id, title);
         return Result.ok();
+    }
+
+    @Operation(summary = "关联会议", description = "手动把纪要关联到一场 OA 会议（自动匹配不到时的兜底）")
+    @PutMapping("/{id}/bind-meeting")
+    public Result<Void> bindMeeting(@Parameter(description = "纪要ID") @PathVariable Long id,
+                                    @Valid @RequestBody MeetingMinutesBindMeetingReq req) {
+        meetingMinutesLinkService.bind(id, req.getMeetingId());
+        return Result.ok();
+    }
+
+    @Operation(summary = "解除会议关联", description = "只解除纪要↔会议的关联，纪要本身保留")
+    @PutMapping("/{id}/unbind-meeting")
+    public Result<Void> unbindMeeting(@Parameter(description = "纪要ID") @PathVariable Long id) {
+        meetingMinutesLinkService.unbind(id);
+        return Result.ok();
+    }
+
+    @Operation(summary = "可选会议列表", description = "手动关联时的候选会议：优先纪要当天，当天没有则取前后一周")
+    @GetMapping("/{id}/meeting-options")
+    public Result<List<OaMeetingVO>> meetingOptions(@Parameter(description = "纪要ID") @PathVariable Long id) {
+        return Result.ok(meetingMinutesLinkService.meetingOptions(id));
     }
 
     @Operation(summary = "删除纪要", description = "误推清理；已绑定的也可直接删除（需求文档列表同步消失）")

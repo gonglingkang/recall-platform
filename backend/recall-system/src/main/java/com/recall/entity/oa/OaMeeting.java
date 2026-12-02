@@ -56,6 +56,9 @@ public class OaMeeting extends BaseEntity {
     /** 会议状态：0正常 1已取消（会议在 OA 待办里消失且尚未开始时判定为取消） */
     private Integer status;
 
+    /** 会议当天自动生成的待办 ID（未生成/已清理为 null） */
+    private Long todoId;
+
     /** 会议分类（普通会议等） */
     private String category;
 

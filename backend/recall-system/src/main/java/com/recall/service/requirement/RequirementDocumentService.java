@@ -3,6 +3,7 @@ package com.recall.service.requirement;
 import com.recall.dto.requirement.MeetingMinutesQuickCreateReq;
 import com.recall.dto.requirement.MeetingMinutesSaveReq;
 import com.recall.dto.requirement.RequirementDocumentCreateReq;
+import com.recall.entity.requirement.RequirementDocument;
 import com.recall.vo.requirement.RequirementDocumentVO;
 import com.recall.vo.requirement.RequirementVO;
 
@@ -102,4 +103,39 @@ public interface RequirementDocumentService {
      * @return 新建的需求
      */
     RequirementVO createRequirementAndBindMinute(Long documentId, MeetingMinutesQuickCreateReq req);
+
+    /**
+     * 查询指定用户的会议纪要（无请求上下文场景，如推送/同步线程里的关联判断）。
+     *
+     * @param userId     用户
+     * @param documentId 纪要 ID
+     * @return 纪要实体；不存在或不属于该用户返回 null
+     */
+    RequirementDocument getMinuteForUser(Long userId, Long documentId);
+
+    /**
+     * 把会议纪要关联到一场 OA 会议（自动匹配或手动绑定）。
+     *
+     * @param userId     用户
+     * @param documentId 纪要 ID
+     * @param meetingId  会议 ID
+     */
+    void linkMeeting(Long userId, Long documentId, Long meetingId);
+
+    /**
+     * 解除纪要与会议的关联。
+     *
+     * @param userId     用户
+     * @param documentId 纪要 ID
+     */
+    void unlinkMeeting(Long userId, Long documentId);
+
+    /**
+     * 查询指定用户某天还未关联会议的会议纪要（自动匹配用）。
+     *
+     * @param userId 用户
+     * @param date   会议日期
+     * @return 纪要实体列表
+     */
+    List<RequirementDocument> listUnlinkedMinutesOn(Long userId, LocalDate date);
 }

@@ -185,10 +185,54 @@ public class RequirementDocumentServiceImpl implements RequirementDocumentServic
         return doc;
     }
 
+    @Override
+    public RequirementDocument getMinuteForUser(Long userId, Long documentId) {
+        RequirementDocument doc = requirementDocumentMapper.selectById(documentId);
+        if (doc == null || !userId.equals(doc.getUserId())
+                || !RequirementDocumentType.MEETING.getValue().equals(doc.getType())) {
+            return null;
+        }
+        return doc;
+    }
+
+    @Override
+    public void linkMeeting(Long userId, Long documentId, Long meetingId) {
+        RequirementDocument doc = getMinuteForUser(userId, documentId);
+        if (doc == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "会议纪要不存在或无权访问");
+        }
+        doc.setMeetingId(meetingId);
+        requirementDocumentMapper.updateById(doc);
+        log.info("会议纪要关联会议: userId={}, docId={}, meetingId={}", userId, documentId, meetingId);
+    }
+
+    @Override
+    public void unlinkMeeting(Long userId, Long documentId) {
+        RequirementDocument doc = getMinuteForUser(userId, documentId);
+        if (doc == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "会议纪要不存在或无权访问");
+        }
+        // 解绑是把列置空：updateById 会跳过 null 字段，必须用 UpdateWrapper 显式 set
+        requirementDocumentMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<RequirementDocument>()
+                .eq(RequirementDocument::getId, documentId)
+                .set(RequirementDocument::getMeetingId, null));
+        log.info("会议纪要解除关联会议: userId={}, docId={}", userId, documentId);
+    }
+
+    @Override
+    public List<RequirementDocument> listUnlinkedMinutesOn(Long userId, LocalDate date) {
+        return requirementDocumentMapper.selectList(new LambdaQueryWrapper<RequirementDocument>()
+                .eq(RequirementDocument::getUserId, userId)
+                .eq(RequirementDocument::getType, RequirementDocumentType.MEETING.getValue())
+                .eq(RequirementDocument::getDocumentDate, date)
+                .isNull(RequirementDocument::getMeetingId));
+    }
+
     private RequirementDocumentVO toVO(RequirementDocument doc) {
         return RequirementDocumentVO.builder()
                 .id(doc.getId())
                 .requirementId(doc.getRequirementId())
+                .meetingId(doc.getMeetingId())
                 .type(doc.getType())
                 .title(doc.getTitle())
                 .url(doc.getUrl())

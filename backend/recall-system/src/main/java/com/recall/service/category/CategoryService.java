@@ -66,6 +66,15 @@ public interface CategoryService {
     Category getById(Long id, boolean checkOwnership);
 
     /**
+     * 按名称查询指定用户的大分类/子分类（无请求上下文场景，如会议自动生成待办时找「会议事项」）。
+     *
+     * @param userId 用户
+     * @param name   分类名称
+     * @return 分类实体；不存在返回 null
+     */
+    Category findByName(Long userId, String name);
+
+    /**
      * 查询指定分类及其所有子分类的 ID 列表（供待办按分类筛选时联动子分类）。
      * <p>
      * 若 id 为大分类（parentId=null），返回自身 + 其下所有子分类 ID；

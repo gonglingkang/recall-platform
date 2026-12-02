@@ -31,6 +31,9 @@
             </svg>
             绑定需求
           </button>
+          <button class="action-btn meeting" @click="openMeetingModal(m)" title="关联开这场会时的 OA 会议（自动匹配不到时手动选）">
+            {{ m.meetingId ? '已关联会议' : '关联会议' }}
+          </button>
           <button class="action-btn" @click="openEditModal(m)" title="修改标题">编辑</button>
           <button class="action-btn danger" @click="confirmDelete(m)">删除</button>
         </div>
@@ -205,6 +208,47 @@
       </div>
     </div>
 
+    <!-- 关联会议 Modal（自动匹配不到时手动选） -->
+    <div v-if="meetingModal.isOpen" class="modal-overlay" @click.self="meetingModal.isOpen = false">
+      <div class="modal-content" style="max-width: 560px; width: 95%; max-height: 80vh; display: flex; flex-direction: column;">
+        <h3>关联会议</h3>
+        <div v-if="meetingModal.loading" class="state-hint" style="padding: 24px;">加载中…</div>
+        <div v-else-if="meetingModal.options.length === 0" class="state-hint" style="padding: 24px;">
+          附近没有可关联的会议（优先取纪要当天，前后一周内也没有）。可以先去「待开会议」刷新一次 OA 会议。
+        </div>
+        <div v-else class="meeting-opt-list">
+          <div
+            v-for="mt in meetingModal.options"
+            :key="mt.id"
+            class="meeting-opt"
+            :class="{ selected: meetingModal.selectedId === mt.id }"
+            @click="meetingModal.selectedId = mt.id"
+          >
+            <div class="meeting-opt-title">{{ mt.title }}</div>
+            <div class="meeting-opt-meta">
+              {{ formatDateTime(mt.startTime) }}
+              <template v-if="mt.location"> · {{ mt.location }}</template>
+            </div>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button
+            v-if="meetingModal.minute?.meetingId"
+            class="btn btn-secondary"
+            style="margin-right: auto;"
+            :disabled="meetingModal.submitting"
+            @click="submitUnbindMeeting"
+          >解除关联</button>
+          <button class="btn btn-secondary" @click="meetingModal.isOpen = false">取消</button>
+          <button
+            class="btn btn-primary"
+            :disabled="!meetingModal.selectedId || meetingModal.submitting"
+            @click="submitBindMeeting"
+          >确定</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Delete Confirm Modal -->
     <div v-if="deleteModal.isOpen" class="modal-overlay" @click.self="deleteModal.isOpen = false">
       <div class="modal-content" style="max-width: 420px; width: 95%;">
@@ -231,6 +275,15 @@ interface MinuteItem {
   url: string
   documentDate: string
   createdAt: string
+  /** 关联的 OA 会议 ID（自动匹配或手动关联） */
+  meetingId?: number | null
+}
+
+interface MeetingOption {
+  id: number
+  title: string
+  startTime: string
+  location: string | null
 }
 
 interface RequirementOption {
@@ -523,6 +576,75 @@ const submitDelete = async () => {
   }
 }
 
+// ---- 关联会议（自动匹配不到时手动选） ----
+const meetingModal = reactive<{
+  isOpen: boolean
+  minute: MinuteItem | null
+  options: MeetingOption[]
+  selectedId: number | null
+  loading: boolean
+  submitting: boolean
+}>({
+  isOpen: false,
+  minute: null,
+  options: [],
+  selectedId: null,
+  loading: false,
+  submitting: false
+})
+
+const openMeetingModal = async (m: MinuteItem) => {
+  meetingModal.minute = m
+  meetingModal.options = []
+  meetingModal.selectedId = m.meetingId ?? null
+  meetingModal.isOpen = true
+  meetingModal.loading = true
+  try {
+    const res = await request.get(`/api/meeting-minutes/${m.id}/meeting-options`)
+    meetingModal.options = (res.data as MeetingOption[]) || []
+    // 已关联的会议可能不在候选里（被取消/不在范围），补进去以便看清当前关联
+    if (m.meetingId && !meetingModal.options.some(o => o.id === m.meetingId)) {
+      meetingModal.selectedId = null
+    }
+  } catch {
+    // 拦截器统一 toast
+  } finally {
+    meetingModal.loading = false
+  }
+}
+
+const submitBindMeeting = async () => {
+  if (!meetingModal.minute || !meetingModal.selectedId || meetingModal.submitting) return
+  meetingModal.submitting = true
+  try {
+    await request.put(`/api/meeting-minutes/${meetingModal.minute.id}/bind-meeting`, {
+      meetingId: meetingModal.selectedId
+    })
+    emitToastMsg('已关联会议')
+    meetingModal.isOpen = false
+    await loadMinutes()
+  } catch {
+    // 拦截器统一 toast
+  } finally {
+    meetingModal.submitting = false
+  }
+}
+
+const submitUnbindMeeting = async () => {
+  if (!meetingModal.minute || meetingModal.submitting) return
+  meetingModal.submitting = true
+  try {
+    await request.put(`/api/meeting-minutes/${meetingModal.minute.id}/unbind-meeting`)
+    emitToastMsg('已解除会议关联')
+    meetingModal.isOpen = false
+    await loadMinutes()
+  } catch {
+    // 拦截器统一 toast
+  } finally {
+    meetingModal.submitting = false
+  }
+}
+
 onMounted(loadMinutes)
 </script>
 
@@ -640,9 +762,46 @@ onMounted(loadMinutes)
   color: #2563eb;
   border-color: rgba(37, 99, 235, 0.35);
 }
+.action-btn.meeting {
+  color: #7c3aed;
+  border-color: rgba(124, 58, 237, 0.35);
+}
 .action-btn.danger:hover {
   color: #ef4444;
   border-color: #ef4444;
+}
+
+.meeting-opt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  min-height: 120px;
+  max-height: 46vh;
+}
+.meeting-opt {
+  border: 1px solid var(--border-medium);
+  border-radius: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.meeting-opt:hover {
+  border-color: #7c3aed;
+}
+.meeting-opt.selected {
+  border-color: #7c3aed;
+  background: #f5f3ff;
+}
+.meeting-opt-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+.meeting-opt-meta {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .modal-overlay {

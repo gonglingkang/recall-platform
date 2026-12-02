@@ -4,17 +4,27 @@ import com.recall.common.api.ResultCode;
 import com.recall.common.context.UserContextHolder;
 import com.recall.common.exception.BusinessException;
 import com.recall.common.util.AesCipher;
+import com.recall.dto.todo.TodoCreateReq;
+import com.recall.entity.category.Category;
+import com.recall.entity.oa.OaMeeting;
 import com.recall.entity.oa.OaUserConfig;
+import com.recall.entity.todo.Todo;
+import com.recall.enums.Priority;
+import com.recall.service.category.CategoryService;
 import com.recall.service.oa.browser.OaMeetingClient;
 import com.recall.service.oa.browser.OaUserLockManager;
+import com.recall.service.todo.TodoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -36,6 +46,14 @@ public class OaMeetingSyncService {
     private final OaMeetingService oaMeetingService;
     private final OaMeetingClient oaMeetingClient;
     private final OaUserLockManager oaUserLockManager;
+    private final CategoryService categoryService;
+    private final TodoService todoService;
+    private final OaMeetingMinutesLinkService minutesLinkService;
+
+    /** 会议待办归到这个分类（用户库里配置好的「会议事项」） */
+    private static final String MEETING_CATEGORY_NAME = "会议事项";
+
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     @Value("${recall.oa.debug-headless:true}")
     private boolean headless;
@@ -109,11 +127,95 @@ public class OaMeetingSyncService {
             Set<String> presentKeys = data.stream().map(OaMeetingService.MeetingData::oaKey)
                     .collect(Collectors.toSet());
             oaMeetingService.markCancelledMissing(userId, presentKeys, LocalDateTime.now());
+            generateTodayTodos(userId);
+            autoLinkMinutes(userId, data);
             log.info("OA 待开会议抓取完成: userId={}, count={}, candidates={}",
                     userId, count, fetched.candidates());
             return count;
         } finally {
             oaUserLockManager.unlock(userId);
         }
+    }
+
+    /**
+     * 给今天要开的会生成待办（放在「会议事项」分类下，标题=会议主题，备注=时间/地点/发起人）。
+     * <p>
+     * 同一天同名待办已存在时直接复用并绑定，不会重复生成；会议取消时自动生成的待办会被清理。
+     * 待办生成只是附带动作，失败只记日志，不影响会议同步结果。
+     *
+     * @param userId 用户
+     */
+    private void generateTodayTodos(Long userId) {
+        LocalDate today = LocalDate.now();
+        List<OaMeeting> candidates = oaMeetingService.listTodoCandidates(
+                userId, LocalDateTime.now(), today.plusDays(1).atStartOfDay());
+        if (candidates.isEmpty()) {
+            return;
+        }
+        Category category = categoryService.findByName(userId, MEETING_CATEGORY_NAME);
+        if (category == null) {
+            log.warn("未找到「{}」分类，跳过会议待办生成: userId={}", MEETING_CATEGORY_NAME, userId);
+            return;
+        }
+        int created = 0;
+        for (OaMeeting meeting : candidates) {
+            try {
+                String title = truncate(meeting.getTitle(), 100);
+                Todo existing = todoService.findTodayByTitle(userId, title);
+                Long todoId;
+                if (existing != null) {
+                    todoId = existing.getId();
+                } else {
+                    TodoCreateReq req = new TodoCreateReq();
+                    req.setTitle(title);
+                    req.setNote(buildMeetingNote(meeting));
+                    req.setCategoryId(category.getId());
+                    req.setPriority(Priority.MEDIUM);
+                    todoId = todoService.createForUser(userId, req).getId();
+                    created++;
+                }
+                oaMeetingService.bindTodo(meeting.getId(), todoId);
+            } catch (Exception e) {
+                log.warn("会议自动生成待办失败: userId={}, meetingId={}, err={}",
+                        userId, meeting.getId(), e.getMessage());
+            }
+        }
+        if (created > 0) {
+            log.info("会议自动生成待办: userId={}, count={}", userId, created);
+        }
+    }
+
+    /** 同步后把已存在的、当天尚未关联的会议纪要补挂到会议（纪要先于会议入库的场景） */
+    private void autoLinkMinutes(Long userId, List<OaMeetingService.MeetingData> data) {
+        try {
+            data.stream()
+                    .map(OaMeetingService.MeetingData::startTime)
+                    .filter(Objects::nonNull)
+                    .map(LocalDateTime::toLocalDate)
+                    .distinct()
+                    .forEach(date -> minutesLinkService.autoLink(userId, date));
+        } catch (Exception e) {
+            log.warn("会议纪要自动关联失败（不影响会议同步）: userId={}, err={}", userId, e.getMessage());
+        }
+    }
+
+    /** 待办备注：会议时间 / 地点 / 发起人 */    private static String buildMeetingNote(OaMeeting m) {
+        StringBuilder note = new StringBuilder();
+        note.append("会议时间：").append(TIME_FORMAT.format(m.getStartTime()))
+                .append(" - ").append(TIME_FORMAT.format(m.getEndTime()));
+        if (m.getLocation() != null && !m.getLocation().isBlank()) {
+            note.append("\n会议地点：").append(m.getLocation());
+        }
+        if (m.getOrganizer() != null && !m.getOrganizer().isBlank()) {
+            note.append("\n发起人：").append(m.getOrganizer());
+        }
+        return note.toString();
+    }
+
+    private static String truncate(String s, int max) {
+        if (s == null) {
+            return "";
+        }
+        return s.length() <= max ? s : s.substring(0, max);
     }
 }

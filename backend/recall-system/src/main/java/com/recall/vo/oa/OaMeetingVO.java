@@ -47,6 +47,9 @@ public class OaMeetingVO {
     @Schema(description = "会议状态名称")
     private String statusName;
 
+    @Schema(description = "会议当天自动生成的待办ID(为空表示未生成)")
+    private Long todoId;
+
     @Schema(description = "会议分类")
     private String category;
 

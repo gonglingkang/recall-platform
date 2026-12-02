@@ -173,6 +173,19 @@ public class CategoryServiceImpl implements CategoryService {
     }
 
     @Override
+    public Category findByName(Long userId, String name) {
+        if (userId == null || name == null || name.isBlank()) {
+            return null;
+        }
+        List<Category> list = categoryMapper.selectList(new LambdaQueryWrapper<Category>()
+                .eq(Category::getUserId, userId)
+                .eq(Category::getName, name)
+                .orderByAsc(Category::getId)
+                .last("LIMIT 1"));
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    @Override
     public List<Long> listCategoryAndSubIds(Long id) {
         // 校验归属：查不到或不属于当前用户抛 404
         Category category = loadOwned(id);

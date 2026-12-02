@@ -27,6 +27,9 @@ public class RequirementDocument extends BaseEntity {
 
     private Long requirementId;
 
+    /** 关联的 OA 会议 ID（会议纪要才有） */
+    private Long meetingId;
+
     /** 1原型设计 / 2需求文档 / 3会议纪要 */
     private String type;
 

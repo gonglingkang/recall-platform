@@ -7,13 +7,17 @@ import com.recall.common.context.UserContextHolder;
 import com.recall.common.exception.BusinessException;
 import com.recall.dao.oa.OaMeetingMapper;
 import com.recall.entity.oa.OaMeeting;
+import com.recall.entity.todo.Todo;
+import com.recall.enums.TodoStatus;
 import com.recall.service.oa.OaMeetingService;
+import com.recall.service.todo.TodoService;
 import com.recall.vo.oa.OaMeetingVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -34,6 +38,7 @@ public class OaMeetingServiceImpl implements OaMeetingService {
     private static final int STATUS_CANCELLED = 1;
 
     private final OaMeetingMapper oaMeetingMapper;
+    private final TodoService todoService;
 
     @Override
     public List<OaMeetingVO> list(boolean includeFinished) {
@@ -98,29 +103,97 @@ public class OaMeetingServiceImpl implements OaMeetingService {
         if (Integer.valueOf(STATUS_CANCELLED).equals(row.getStatus())) {
             return;
         }
+        // 会议取消后，当天自动生成的待办也一并清掉（还没做的才删，已完成的保留）
+        deleteAutoTodo(userId, row.getTodoId(), row.getTodoId() != null);
         // 手动取消是用户的明确判断：之后同步即使会议还在 OA 待办里，也不再改回正常
         oaMeetingMapper.update(null, new LambdaUpdateWrapper<OaMeeting>()
                 .eq(OaMeeting::getId, id)
-                .set(OaMeeting::getStatus, STATUS_CANCELLED));
+                .set(OaMeeting::getStatus, STATUS_CANCELLED)
+                .set(OaMeeting::getTodoId, null));
         log.info("手动取消会议: userId={}, id={}", userId, id);
+    }
+
+    @Override
+    public List<OaMeeting> listTodoCandidates(Long userId, LocalDateTime from, LocalDateTime to) {
+        return oaMeetingMapper.selectList(new LambdaQueryWrapper<OaMeeting>()
+                .eq(OaMeeting::getUserId, userId)
+                .eq(OaMeeting::getStatus, STATUS_NORMAL)
+                .isNull(OaMeeting::getTodoId)
+                .ge(OaMeeting::getStartTime, from)
+                .lt(OaMeeting::getStartTime, to)
+                .orderByAsc(OaMeeting::getStartTime));
+    }
+
+    @Override
+    public void bindTodo(Long meetingId, Long todoId) {
+        oaMeetingMapper.update(null, new LambdaUpdateWrapper<OaMeeting>()
+                .eq(OaMeeting::getId, meetingId)
+                .set(OaMeeting::getTodoId, todoId));
+    }
+
+    @Override
+    public List<OaMeetingVO> listByStartDate(Long userId, LocalDate date) {
+        LocalDateTime now = LocalDateTime.now();
+        return oaMeetingMapper.selectList(new LambdaQueryWrapper<OaMeeting>()
+                        .eq(OaMeeting::getUserId, userId)
+                        .eq(OaMeeting::getStatus, STATUS_NORMAL)
+                        .ge(OaMeeting::getStartTime, date.atStartOfDay())
+                        .lt(OaMeeting::getStartTime, date.plusDays(1).atStartOfDay())
+                        .orderByAsc(OaMeeting::getStartTime))
+                .stream().map(m -> toVO(m, now)).toList();
+    }
+
+    @Override
+    public OaMeeting getForUser(Long userId, Long id) {
+        OaMeeting row = oaMeetingMapper.selectById(id);
+        return row == null || !userId.equals(row.getUserId()) ? null : row;
+    }
+
+    /**
+     * 删除会议自动生成的待办；待办可能已被用户删除，删除失败只记日志。
+     *
+     * @param onlyIfPending true=只删还没完成的（已完成的不动）
+     */
+    private void deleteAutoTodo(Long userId, Long todoId, boolean onlyIfPending) {
+        if (todoId == null) {
+            return;
+        }
+        try {
+            if (onlyIfPending) {
+                Todo todo = todoService.findByIdForUser(userId, todoId);
+                if (todo == null || !TodoStatus.PENDING.getValue().equals(todo.getStatus())) {
+                    return;
+                }
+            }
+            todoService.deleteForUser(userId, todoId);
+        } catch (Exception e) {
+            log.info("清理会议自动待办失败（可能已被删除）: userId={}, todoId={}, msg={}", userId, todoId, e.getMessage());
+        }
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public int markCancelledMissing(Long userId, Collection<String> presentKeys, LocalDateTime now) {
-        LambdaUpdateWrapper<OaMeeting> wrapper = new LambdaUpdateWrapper<OaMeeting>()
+        LambdaQueryWrapper<OaMeeting> query = new LambdaQueryWrapper<OaMeeting>()
                 .eq(OaMeeting::getUserId, userId)
                 .eq(OaMeeting::getStatus, STATUS_NORMAL)
-                .gt(OaMeeting::getStartTime, now)
-                .set(OaMeeting::getStatus, STATUS_CANCELLED);
+                .gt(OaMeeting::getStartTime, now);
         if (presentKeys != null && !presentKeys.isEmpty()) {
-            wrapper.notIn(OaMeeting::getOaKey, presentKeys);
+            query.notIn(OaMeeting::getOaKey, presentKeys);
         }
-        int updated = oaMeetingMapper.update(null, wrapper);
-        if (updated > 0) {
-            log.info("OA 会议标记为已取消: userId={}, count={}", userId, updated);
+        List<OaMeeting> missing = oaMeetingMapper.selectList(query);
+        for (OaMeeting m : missing) {
+            oaMeetingMapper.update(null, new LambdaUpdateWrapper<OaMeeting>()
+                    .eq(OaMeeting::getId, m.getId())
+                    .set(OaMeeting::getStatus, STATUS_CANCELLED)
+                    .set(OaMeeting::getTodoId, null));
+            // 会议取消了，当天自动生成的待办也清掉（只删还没完成的）
+            deleteAutoTodo(userId, m.getTodoId(), true);
         }
-        return updated;
+        if (!missing.isEmpty()) {
+            log.info("OA 会议标记为已取消: userId={}, count={}", userId, missing.size());
+        }
+        return missing.size();
     }
 
     @Override
@@ -172,6 +245,7 @@ public class OaMeetingServiceImpl implements OaMeetingService {
         int status = m.getStatus() == null ? STATUS_NORMAL : m.getStatus();
         vo.setStatus(status);
         vo.setStatusName(status == STATUS_CANCELLED ? "已取消" : "正常");
+        vo.setTodoId(m.getTodoId());
         vo.setCategory(m.getCategory());
         vo.setContent(m.getContent());
         vo.setDocUrl(m.getDocUrl());

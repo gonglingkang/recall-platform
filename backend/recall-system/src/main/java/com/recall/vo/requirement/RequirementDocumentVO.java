@@ -22,6 +22,8 @@ public class RequirementDocumentVO {
 
     @Schema(description = "归属需求ID")
     private Long requirementId;
+    @Schema(description = "关联的OA会议ID(会议纪要)")
+    private Long meetingId;
 
     @Schema(description = "文档类型 1原型设计/2需求文档/3会议纪要")
     private String type;
