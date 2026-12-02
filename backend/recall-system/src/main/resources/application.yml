@@ -53,6 +53,9 @@ recall:
     attendance:
       # 每日考勤抓取 cron（Asia/Shanghai）：补抓近 31 天缺失的打卡记录，并补录其中的请假到 OA 工时
       cron: 0 0 8 * * ?
+    meetings:
+      # 每日抓取 OA 待开会议 cron（Asia/Shanghai）；排在考勤 08:00 之后，避免同一账号并发登录互踢
+      cron: 0 10 8 * * ?
   daily:
     # 日报禁用词（公司合规要求，逗号分隔；保存兜底校验与前端实时提示共用，改后需重启）
     forbidden-words: 面谈,改造,优化,迭代,面试,培训,学习,PPT,新人,升级,答辩,晋升,晋级,竞赛,课程,技术交流,试点,工作交接,Deepseek

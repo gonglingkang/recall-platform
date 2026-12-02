@@ -109,6 +109,12 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/plan/MeetingMinutesView.vue'),
     meta: { requiresAuth: true },
   },
+  {
+    path: '/upcoming-meetings',
+    name: 'upcoming-meetings',
+    component: () => import('@/views/plan/UpcomingMeetingsView.vue'),
+    meta: { requiresAuth: true },
+  },
 
 
   {

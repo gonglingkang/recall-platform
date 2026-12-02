@@ -400,6 +400,38 @@ CREATE TABLE `oa_sync_logs` (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='OA 同步日志表';
 
 -- ---------------------------------------------------------------------
+-- OA 待开会议表 oa_meetings（每天从 OA 门户「待办工作」里的会议抓取一次）
+-- 会议 = OA 待办里标签为「会议」的条目；按 OA 侧唯一标识去重，每次同步覆盖更新。
+-- 会议开完会从 OA 待办消失，平台保留记录，页面默认只看未结束的。
+-- ---------------------------------------------------------------------
+DROP TABLE IF EXISTS `oa_meetings`;
+CREATE TABLE `oa_meetings` (
+    `id`         BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `user_id`    BIGINT        NOT NULL COMMENT '所属用户(数据隔离)',
+    `oa_key`     VARCHAR(200)  NOT NULL COMMENT 'OA侧唯一标识(待办事项ID;取不到时用 标题@开始时间)',
+    `title`      VARCHAR(300)  NOT NULL COMMENT '会议主题',
+    `start_time` DATETIME      NOT NULL COMMENT '开始时间',
+    `end_time`   DATETIME      NOT NULL COMMENT '结束时间',
+    `location`   VARCHAR(300)  DEFAULT NULL COMMENT '会议地点',
+    `organizer`  VARCHAR(100)  DEFAULT NULL COMMENT '发起人',
+    `host`       VARCHAR(100)  DEFAULT NULL COMMENT '主持人',
+    `recorder`   VARCHAR(100)  DEFAULT NULL COMMENT '记录人',
+    `attendees`  TEXT          DEFAULT NULL COMMENT '与会人员(换行分隔)',
+    `status`     TINYINT       NOT NULL DEFAULT 0 COMMENT '会议状态: 0正常 1已取消',
+    `category`   VARCHAR(100)  DEFAULT NULL COMMENT '会议分类',
+    `content`    TEXT          DEFAULT NULL COMMENT '会议正文(详情页摘要,可含文档链接)',
+    `doc_url`    VARCHAR(1000) DEFAULT NULL COMMENT '正文中的外部文档链接',
+    `oa_url`     VARCHAR(1000) DEFAULT NULL COMMENT 'OA详情页链接(取得到时)',
+    `synced_at`  DATETIME      DEFAULT NULL COMMENT '最近一次从OA同步的时间',
+    `created_at` DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    -- 同一用户同一 OA 会议只存一条（重复同步覆盖更新）
+    UNIQUE KEY `uk_user_key` (`user_id`, `oa_key`),
+    KEY `idx_user_start` (`user_id`, `start_time`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='OA待开会议(每日同步)';
+
+-- ---------------------------------------------------------------------
 -- 考勤打卡记录表 daily_attendance_records（每日定时从 OA 考勤打卡记录抓取前一天）
 -- 按 天存一条；clock_in/clock_out 为 OA 展示文本（HH:mm:ss），休息日为空。
 -- ---------------------------------------------------------------------
