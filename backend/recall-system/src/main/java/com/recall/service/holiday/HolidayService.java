@@ -23,4 +23,12 @@ public interface HolidayService {
      * @return 节假日/补班日列表（按日期升序）
      */
     List<HolidayDayVO> getYear(int year);
+
+    /**
+     * 判断某天是否休息日：法定节假日为真、补班日为假；没有配置时周末为真、工作日为假。
+     *
+     * @param date 日期
+     * @return true=休息日（不安排工作类提醒/自动填写）
+     */
+    boolean isRestDay(java.time.LocalDate date);
 }

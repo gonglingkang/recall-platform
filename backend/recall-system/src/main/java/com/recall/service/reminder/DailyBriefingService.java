@@ -17,4 +17,12 @@ public interface DailyBriefingService {
      * @return markdown 内容；今天没有任何值得推送的内容时返回 null
      */
     String buildMarkdown(Long userId);
+
+    /**
+     * 构建指定用户今天的晚间回顾（已参加/已取消的会议、已完成的公司待办）。
+     *
+     * @param userId 用户
+     * @return markdown 内容；今天没有任何回顾内容时返回 null
+     */
+    String buildEveningMarkdown(Long userId);
 }

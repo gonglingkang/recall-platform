@@ -41,18 +41,29 @@ public class ReminderPushServiceImpl implements ReminderPushService {
 
     @Override
     public boolean pushToday(Long userId) {
+        String content = dailyBriefingService.buildMarkdown(userId);
+        return pushContent(userId, content, "今日简报");
+    }
+
+    @Override
+    public boolean pushEvening(Long userId) {
+        String content = dailyBriefingService.buildEveningMarkdown(userId);
+        return pushContent(userId, content, "晚间回顾");
+    }
+
+    /** 统一推送入口：未配置通道或内容为空时跳过 */
+    private boolean pushContent(Long userId, String content, String label) {
         boolean hasBot = botEndpoint != null && !botEndpoint.isBlank();
         boolean hasWebhook = webhook != null && !webhook.isBlank();
         if (!hasBot && !hasWebhook) {
-            log.info("未配置企微推送（智能机器人服务或群机器人 webhook），跳过: userId={}", userId);
+            log.info("未配置企微推送通道，跳过{}: userId={}", label, userId);
             return false;
         }
-        String content = dailyBriefingService.buildMarkdown(userId);
         if (content == null || content.isBlank()) {
-            log.info("今天没有值得推送的内容，跳过: userId={}", userId);
+            log.info("{}没有内容，跳过推送: userId={}", label, userId);
             return false;
         }
-        log.info("今日简报内容:\n{}", content);
+        log.info("{}内容:\n{}", label, content);
         return hasBot ? pushByBot(userId, content) : pushByWebhook(userId, content);
     }
 

@@ -115,6 +115,56 @@ public class DailyBriefingServiceImpl implements DailyBriefingService {
         return sb.toString();
     }
 
+    @Override
+    public String buildEveningMarkdown(Long userId) {
+        LocalDate today = LocalDate.now();
+        LocalDateTime now = LocalDateTime.now();
+        List<OaMeetingVO> meetings = oaMeetingService.listAllByStartDate(userId, today);
+        List<OaMeetingVO> attended = meetings.stream()
+                .filter(m -> (m.getStatus() == null || m.getStatus() == 0)
+                        && m.getEndTime() != null && m.getEndTime().isBefore(now))
+                .toList();
+        List<OaMeetingVO> cancelled = meetings.stream()
+                .filter(m -> m.getStatus() != null && m.getStatus() == 1)
+                .toList();
+        List<TodoVO> completed = todoService.listCompletedOnForCategories(
+                userId, today, categoryService.listCategoryTreeIds(userId, COMPANY_CATEGORY));
+        if (attended.isEmpty() && cancelled.isEmpty() && completed.isEmpty()) {
+            return null;
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("## 今天回顾（").append(today.format(DATE_TITLE)).append(" ")
+                .append(WEEKDAYS[today.getDayOfWeek().getValue() - 1]).append("）\n");
+
+        sb.append("\n### ✅ 已参加的会议（").append(attended.size()).append("）\n");
+        if (attended.isEmpty()) {
+            sb.append("- 今天没有已参加的会议\n");
+        } else {
+            attended.forEach(m -> sb.append("- **").append(HHMM.format(m.getStartTime())).append("-")
+                    .append(HHMM.format(m.getEndTime())).append("** ").append(m.getTitle()).append("\n"));
+        }
+
+        sb.append("\n### ❌ 已取消的会议（").append(cancelled.size()).append("）\n");
+        if (cancelled.isEmpty()) {
+            sb.append("- 今天没有被取消的会议\n");
+        } else {
+            cancelled.forEach(m -> sb.append("- ").append(m.getTitle()).append("\n"));
+        }
+
+        sb.append("\n### ✅ 已完成的待办（").append(completed.size()).append("）\n");
+        if (completed.isEmpty()) {
+            sb.append("- 今天没有完成的公司待办\n");
+        } else {
+            completed.stream().limit(10).forEach(t -> sb.append("- ")
+                    .append(priorityTag(t.getPriority())).append(t.getTitle()).append("\n"));
+            if (completed.size() > 10) {
+                sb.append("- …另有 ").append(completed.size() - 10).append(" 项\n");
+            }
+        }
+        return sb.toString();
+    }
+
     /**
      * 今天优先做的事：只在「公司待办」和「学习待办」两类里取——
      * 公司待办有未完成项就只列公司待办；没有才回落到学习待办。会议自动生成的待办不重复列。

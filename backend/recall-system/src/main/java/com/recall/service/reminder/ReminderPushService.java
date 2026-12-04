@@ -16,4 +16,12 @@ public interface ReminderPushService {
      * @return true=已推送；false=未配置 webhook 或今天没有提醒
      */
     boolean pushToday(Long userId);
+
+    /**
+     * 推送指定用户今天的晚间回顾（已参加/已取消会议、已完成公司待办）。
+     *
+     * @param userId 用户
+     * @return true=已推送；false=未配置或今天没有回顾内容
+     */
+    boolean pushEvening(Long userId);
 }

@@ -30,4 +30,11 @@ class ReminderPushServiceImplTest extends BaseTest {
 
         assertFalse(reminderPushService.pushToday(loginAsNewUser()));
     }
+
+    @Test
+    void pushEvening_noReviewContent_shouldSkipWithoutError() {
+        when(dailyBriefingService.buildEveningMarkdown(anyLong())).thenReturn(null);
+
+        assertFalse(reminderPushService.pushEvening(loginAsNewUser()));
+    }
 }

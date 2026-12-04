@@ -84,6 +84,15 @@ public interface OaMeetingService {
     List<OaMeetingVO> listByStartDate(Long userId, LocalDate date);
 
     /**
+     * 查询某天开始的全部会议（含已取消，供晚间回顾统计）。
+     *
+     * @param userId 用户
+     * @param date   日期
+     * @return 会议视图列表（开始时间升序）
+     */
+    List<OaMeetingVO> listAllByStartDate(Long userId, LocalDate date);
+
+    /**
      * 查询指定用户的会议；不存在或不属于该用户返回 null。
      *
      * @param userId 用户

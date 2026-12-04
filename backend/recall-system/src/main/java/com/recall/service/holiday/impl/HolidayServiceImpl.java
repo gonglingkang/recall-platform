@@ -136,6 +136,21 @@ public class HolidayServiceImpl implements HolidayService {
         }
     }
 
+    @Override
+    public boolean isRestDay(LocalDate date) {
+        // 确保该年数据已缓存（首次访问会拉取/降级兜底）
+        getYear(date.getYear());
+        HolidayConfig config = holidayConfigMapper.selectOne(new LambdaQueryWrapper<HolidayConfig>()
+                .eq(HolidayConfig::getHolidayDate, date)
+                .last("LIMIT 1"));
+        if (config != null) {
+            return HolidayType.HOLIDAY.getCode() == config.getType();
+        }
+        // 没有配置：周末休息、工作日上班
+        return date.getDayOfWeek() == java.time.DayOfWeek.SATURDAY
+                || date.getDayOfWeek() == java.time.DayOfWeek.SUNDAY;
+    }
+
     private List<HolidayDayVO> fallback(int year) {
         Map<Integer, List<String>> byType = FALLBACK.get(year);
         if (byType == null) {

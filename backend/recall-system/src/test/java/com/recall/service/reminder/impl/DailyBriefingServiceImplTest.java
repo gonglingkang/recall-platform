@@ -116,6 +116,37 @@ class DailyBriefingServiceImplTest {
     }
 
     @Test
+    void buildEveningMarkdown_shouldListAttendedCancelledAndCompleted() {
+        LocalDateTime now = LocalDateTime.now();
+        OaMeetingVO attended = meeting("已参加的会", now.minusHours(2));
+        OaMeetingVO cancelled = meeting("被取消的会", now.plusHours(1));
+        cancelled.setStatus(1);
+        OaMeetingVO upcoming = meeting("还没开的会", now.plusHours(3));
+        when(meetingService.listAllByStartDate(anyLong(), any())).thenReturn(List.of(attended, cancelled, upcoming));
+        when(todoService.listCompletedOnForCategories(anyLong(), any(), any())).thenReturn(List.of(
+                todo("完成的公司待办", "high", COMPANY_CATEGORY_ID, false)));
+
+        String md = briefingService.buildEveningMarkdown(1L);
+
+        assertTrue(md.contains("今天回顾"));
+        assertTrue(md.contains("已参加的会议（1）"));
+        assertTrue(md.contains("已参加的会"));
+        assertTrue(md.contains("已取消的会议（1）"));
+        assertTrue(md.contains("被取消的会"));
+        assertTrue(md.contains("已完成的待办（1）"));
+        assertTrue(md.contains("完成的公司待办"));
+        assertTrue(!md.contains("还没开的会"), "还没开的不算已参加");
+    }
+
+    @Test
+    void buildEveningMarkdown_nothingToday_shouldReturnNull() {
+        when(meetingService.listAllByStartDate(anyLong(), any())).thenReturn(List.of());
+        when(todoService.listCompletedOnForCategories(anyLong(), any(), any())).thenReturn(List.of());
+
+        assertNull(briefingService.buildEveningMarkdown(1L));
+    }
+
+    @Test
     void buildMarkdown_nothingToday_shouldReturnNull() {
         when(documentService.listMinutesCollectedOn(anyLong(), any())).thenReturn(List.of());
         when(meetingService.listByStartDate(anyLong(), any())).thenReturn(List.of());

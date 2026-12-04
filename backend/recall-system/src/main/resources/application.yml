@@ -59,6 +59,12 @@ recall:
   daily:
     # 日报禁用词（公司合规要求，逗号分隔；保存兜底校验与前端实时提示共用，改后需重启）
     forbidden-words: 面谈,改造,优化,迭代,面试,培训,学习,PPT,新人,升级,答辩,晋升,晋级,竞赛,课程,技术交流,试点,工作交接,Deepseek
+    auto-fill:
+      # 工作日 17:50、周二/周三 20:50 自动把当天完成的「公司待办」补进日报（休息日跳过）
+      enabled: true
+      owner-user-id: 140
+      cron: 0 50 17 * * ?
+      late-cron: 0 50 20 * * ?
   minutes:
     # 会议纪要推送鉴权 Token（推送方请求头 X-Push-Token）
     push-token: mm_2f8a4c6e9d1b735a
@@ -71,9 +77,10 @@ recall:
     bot-endpoint: http://127.0.0.1:20100/send
     # 推送归属用户（平台单人使用）
     owner-user-id: 140
-    # 早间/下班推送 cron（Asia/Shanghai）
+    # 早间/晚间推送 cron（Asia/Shanghai）；晚间普通日 18:00，周二/周三 21:00
     morning-cron: 0 15 8 * * ?
     evening-cron: 0 0 18 * * ?
+    evening-late-cron: 0 0 21 * * ?
   llm:
     # 绩效面谈大模型网关（Anthropic 协议，POST {base-url}/v1/messages）
     base-url: http://192.168.3.77:13000

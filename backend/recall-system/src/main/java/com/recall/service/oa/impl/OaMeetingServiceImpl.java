@@ -144,6 +144,17 @@ public class OaMeetingServiceImpl implements OaMeetingService {
     }
 
     @Override
+    public List<OaMeetingVO> listAllByStartDate(Long userId, LocalDate date) {
+        LocalDateTime now = LocalDateTime.now();
+        return oaMeetingMapper.selectList(new LambdaQueryWrapper<OaMeeting>()
+                        .eq(OaMeeting::getUserId, userId)
+                        .ge(OaMeeting::getStartTime, date.atStartOfDay())
+                        .lt(OaMeeting::getStartTime, date.plusDays(1).atStartOfDay())
+                        .orderByAsc(OaMeeting::getStartTime))
+                .stream().map(m -> toVO(m, now)).toList();
+    }
+
+    @Override
     public OaMeeting getForUser(Long userId, Long id) {
         OaMeeting row = oaMeetingMapper.selectById(id);
         return row == null || !userId.equals(row.getUserId()) ? null : row;
