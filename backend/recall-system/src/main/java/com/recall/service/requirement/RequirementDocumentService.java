@@ -138,4 +138,13 @@ public interface RequirementDocumentService {
      * @return 纪要实体列表
      */
     List<RequirementDocument> listUnlinkedMinutesOn(Long userId, LocalDate date);
+
+    /**
+     * 查询指定用户某天收集到的会议纪要（按收集时间倒序，供每日简报展示）。
+     *
+     * @param userId 用户
+     * @param date   收集日期
+     * @return 纪要视图列表
+     */
+    List<RequirementDocumentVO> listMinutesCollectedOn(Long userId, LocalDate date);
 }

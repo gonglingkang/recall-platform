@@ -308,10 +308,13 @@ CREATE TABLE `requirement_documents` (
     `type`            VARCHAR(8)    NOT NULL COMMENT '文档类型 1原型设计/2需求文档/3会议纪要',
     `title`           VARCHAR(200)  NOT NULL COMMENT '文档标题',
     `url`             VARCHAR(2000) NOT NULL COMMENT '外部链接',
+    `url_hash`        CHAR(64)      DEFAULT NULL COMMENT 'URL的SHA-256(去重与唯一索引用)',
     `document_date`   DATE          NOT NULL COMMENT '文档时间',
     `created_at`      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at`      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),
+    -- 同一用户同一类型同一链接只允许一条：重复推送走更新，不产生重复纪要
+    UNIQUE KEY `uk_user_type_url_hash` (`user_id`, `type`, `url_hash`),
     KEY `idx_requirement` (`requirement_id`),
     KEY `idx_user_type_req` (`user_id`, `type`, `requirement_id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='需求文档表(仅外部链接)';
@@ -470,3 +473,27 @@ CREATE TABLE `holiday_configs` (
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_year_date` (`year`, `holiday_date`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='法定节假日/补班配置表(按年缓存,来源 timor API)';
+
+-- ---------------------------------------------------------------------
+-- 今日提醒表 reminders
+-- 「今天要做什么」规则提醒：会议、待办、OA工时截止、日报未写、考勤异常等。
+-- 打开页面时按规则生成，来源键保证同一天同一件事只提醒一次；关闭/忽略状态持久化。
+-- ---------------------------------------------------------------------
+DROP TABLE IF EXISTS `reminders`;
+CREATE TABLE `reminders` (
+    `id`          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `user_id`     BIGINT       NOT NULL COMMENT '所属用户(数据隔离)',
+    `remind_date` DATE         NOT NULL COMMENT '提醒所属日期',
+    `type`        VARCHAR(20)  NOT NULL COMMENT '类型: MEETING/TODO/OA_DEADLINE/DAILY_REPORT/ATTENDANCE',
+    `source_key`  VARCHAR(200) NOT NULL COMMENT '来源键(同一天同一件事只提醒一次)',
+    `title`       VARCHAR(300) NOT NULL COMMENT '提醒标题',
+    `detail`      VARCHAR(500) DEFAULT NULL COMMENT '补充说明',
+    `due_at`      DATETIME     DEFAULT NULL COMMENT '关联截止时间(排序用)',
+    `level`       TINYINT      NOT NULL DEFAULT 1 COMMENT '级别: 0提示 1普通 2紧急',
+    `status`      TINYINT      NOT NULL DEFAULT 0 COMMENT '状态: 0未读 1已读 2今日忽略 3完成',
+    `created_at`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_user_date_key` (`user_id`, `remind_date`, `source_key`),
+    KEY `idx_user_date` (`user_id`, `remind_date`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='今日提醒';

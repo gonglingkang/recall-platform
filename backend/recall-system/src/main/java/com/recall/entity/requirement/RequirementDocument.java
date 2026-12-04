@@ -30,6 +30,9 @@ public class RequirementDocument extends BaseEntity {
     /** 关联的 OA 会议 ID（会议纪要才有） */
     private Long meetingId;
 
+    /** URL 的 SHA-256（重复推送去重与唯一索引用） */
+    private String urlHash;
+
     /** 1原型设计 / 2需求文档 / 3会议纪要 */
     private String type;
 

@@ -18,9 +18,12 @@ import com.recall.vo.requirement.RequirementVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
@@ -97,32 +100,88 @@ public class RequirementDocumentServiceImpl implements RequirementDocumentServic
 
     @Override
     public RequirementDocumentVO upsertPushedMinute(Long userId, MeetingMinutesSaveReq req, LocalDate defaultDate) {
-        RequirementDocument existing = requirementDocumentMapper.selectOne(
-                new LambdaQueryWrapper<RequirementDocument>()
-                        .eq(RequirementDocument::getUserId, userId)
-                        .eq(RequirementDocument::getType, RequirementDocumentType.MEETING.getValue())
-                        .eq(RequirementDocument::getUrl, req.getUrl().trim())
-                        .last("LIMIT 1"));
+        String url = req.getUrl().trim();
+        String title = req.getTitle().trim();
+        String urlHash = sha256(url);
+        RequirementDocument existing = findPushedMinute(userId, url, title, req.getMeetingDate());
         if (existing == null) {
             RequirementDocument doc = new RequirementDocument();
             doc.setUserId(userId);
             doc.setRequirementId(null);
             doc.setType(RequirementDocumentType.MEETING.getValue());
-            doc.setTitle(req.getTitle().trim());
-            doc.setUrl(req.getUrl().trim());
+            doc.setTitle(title);
+            doc.setUrl(url);
+            doc.setUrlHash(urlHash);
             doc.setDocumentDate(req.getMeetingDate() != null ? req.getMeetingDate() : defaultDate);
-            requirementDocumentMapper.insert(doc);
+            try {
+                requirementDocumentMapper.insert(doc);
+            } catch (DuplicateKeyException e) {
+                // 并发同时推送同一份纪要：唯一索引拦下，回退为更新已存在的那条
+                RequirementDocument raced = requirementDocumentMapper.selectOne(
+                        new LambdaQueryWrapper<RequirementDocument>()
+                                .eq(RequirementDocument::getUserId, userId)
+                                .eq(RequirementDocument::getType, RequirementDocumentType.MEETING.getValue())
+                                .eq(RequirementDocument::getUrlHash, urlHash)
+                                .last("LIMIT 1"));
+                if (raced == null) {
+                    throw e;
+                }
+                return updatePushedMinute(raced, title, req.getMeetingDate());
+            }
             log.info("会议纪要推送入库: userId={}, docId={}, title={}", userId, doc.getId(), doc.getTitle());
             return toVO(doc);
         }
-        // 幂等更新：标题/日期以最新推送为准，绑定关系不动
-        existing.setTitle(req.getTitle().trim());
-        if (req.getMeetingDate() != null) {
-            existing.setDocumentDate(req.getMeetingDate());
+        return updatePushedMinute(existing, title, req.getMeetingDate());
+    }
+
+    /** 幂等更新：标题以最新推送为准（用户要求：文档名变了用新名字），日期带则更新；绑定关系不动 */
+    private RequirementDocumentVO updatePushedMinute(RequirementDocument existing, String title, LocalDate meetingDate) {
+        existing.setTitle(title);
+        if (meetingDate != null) {
+            existing.setDocumentDate(meetingDate);
         }
         requirementDocumentMapper.updateById(existing);
-        log.info("会议纪要推送幂等更新: userId={}, docId={}", userId, existing.getId());
+        log.info("会议纪要推送幂等更新: userId={}, docId={}, title={}", existing.getUserId(), existing.getId(), title);
         return toVO(existing);
+    }
+
+    /**
+     * 找这次推送对应的已有纪要：URL 即唯一标识——同 URL 重复推送一律更新原记录（标题用最新的）；
+     * URL 没命中时，再按「同标题 + 同日期」兼容企微链接被重新生成的情况。命中后保留其需求/会议绑定。
+     */
+    private RequirementDocument findPushedMinute(Long userId, String url, String title, LocalDate meetingDate) {
+        RequirementDocument byUrl = requirementDocumentMapper.selectOne(
+                new LambdaQueryWrapper<RequirementDocument>()
+                        .eq(RequirementDocument::getUserId, userId)
+                        .eq(RequirementDocument::getType, RequirementDocumentType.MEETING.getValue())
+                        .eq(RequirementDocument::getUrl, url)
+                        .orderByDesc(RequirementDocument::getId)
+                        .last("LIMIT 1"));
+        if (byUrl != null) {
+            return byUrl;
+        }
+        LambdaQueryWrapper<RequirementDocument> byTitle = new LambdaQueryWrapper<RequirementDocument>()
+                .eq(RequirementDocument::getUserId, userId)
+                .eq(RequirementDocument::getType, RequirementDocumentType.MEETING.getValue())
+                .eq(RequirementDocument::getTitle, title);
+        if (meetingDate != null) {
+            byTitle.eq(RequirementDocument::getDocumentDate, meetingDate);
+        }
+        return requirementDocumentMapper.selectOne(byTitle.orderByDesc(RequirementDocument::getId).last("LIMIT 1"));
+    }
+
+    /** URL 的 SHA-256 十六进制串（唯一索引与并发兜底用） */
+    private static String sha256(String text) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("计算 URL 哈希失败", e);
+        }
     }
 
     @Override
@@ -226,6 +285,17 @@ public class RequirementDocumentServiceImpl implements RequirementDocumentServic
                 .eq(RequirementDocument::getType, RequirementDocumentType.MEETING.getValue())
                 .eq(RequirementDocument::getDocumentDate, date)
                 .isNull(RequirementDocument::getMeetingId));
+    }
+
+    @Override
+    public List<RequirementDocumentVO> listMinutesCollectedOn(Long userId, LocalDate date) {
+        return requirementDocumentMapper.selectList(new LambdaQueryWrapper<RequirementDocument>()
+                        .eq(RequirementDocument::getUserId, userId)
+                        .eq(RequirementDocument::getType, RequirementDocumentType.MEETING.getValue())
+                        .ge(RequirementDocument::getCreatedAt, date.atStartOfDay())
+                        .lt(RequirementDocument::getCreatedAt, date.plusDays(1).atStartOfDay())
+                        .orderByDesc(RequirementDocument::getId))
+                .stream().map(this::toVO).toList();
     }
 
     private RequirementDocumentVO toVO(RequirementDocument doc) {
