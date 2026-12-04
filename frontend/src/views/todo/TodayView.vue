@@ -956,7 +956,7 @@ onMounted(() => {
   if (authStore.currentUser) {
     todoStore.refreshCategories(authStore.currentUser.userId)
     todoStore.refreshTodayTodos(authStore.currentUser.userId)
-    
+
     // Default to first category if exists
     addForm.priority = 'medium'
     addForm.categoryId = categories.value.length > 0 ? categories.value[0].id : null

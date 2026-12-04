@@ -34,6 +34,14 @@ public interface TodoService {
     List<TodoVO> listToday();
 
     /**
+     * 查询指定用户的今日待办（无请求上下文场景，如定时提醒推送）。
+     *
+     * @param userId 用户
+     * @return 今日待办列表
+     */
+    List<TodoVO> listTodayForUser(Long userId);
+
+    /**
      * 查询指定月份的待办日历：按天分组，每天含当天创建、当天完成，以及生命周期跨越当天仍处理中的待办
      * （如上月创建、下月才完成的跨月待办，在当月每一天都会出现）。
      * <p>

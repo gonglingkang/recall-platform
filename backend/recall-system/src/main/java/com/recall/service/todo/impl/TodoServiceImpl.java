@@ -61,7 +61,11 @@ public class TodoServiceImpl implements TodoService {
 
     @Override
     public List<TodoVO> listToday() {
-        Long userId = UserContextHolder.requireUserId();
+        return listTodayForUser(UserContextHolder.requireUserId());
+    }
+
+    @Override
+    public List<TodoVO> listTodayForUser(Long userId) {
         LocalDate today = LocalDate.now();
         // 今日待办 = 今日创建的全部 ∪ 历史待办中今日仍需处理的（pending 或今日完成）
         //  - 历史未完成：createdAt < 今日 且 status = pending（提醒用户）

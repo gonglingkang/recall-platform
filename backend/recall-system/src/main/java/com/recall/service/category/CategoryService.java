@@ -75,6 +75,15 @@ public interface CategoryService {
     Category findByName(Long userId, String name);
 
     /**
+     * 按顶级分类名称取该分类及其全部子分类的 ID（无请求上下文场景，如每日简报筛选公司待办/学习待办）。
+     *
+     * @param userId   用户
+     * @param rootName 顶级分类名称（parent_id 为空）
+     * @return 分类 ID 列表；不存在返回空列表
+     */
+    java.util.List<Long> listCategoryTreeIds(Long userId, String rootName);
+
+    /**
      * 查询指定分类及其所有子分类的 ID 列表（供待办按分类筛选时联动子分类）。
      * <p>
      * 若 id 为大分类（parentId=null），返回自身 + 其下所有子分类 ID；

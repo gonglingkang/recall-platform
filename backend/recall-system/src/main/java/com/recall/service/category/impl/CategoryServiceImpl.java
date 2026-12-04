@@ -186,6 +186,31 @@ public class CategoryServiceImpl implements CategoryService {
     }
 
     @Override
+    public List<Long> listCategoryTreeIds(Long userId, String rootName) {
+        List<Category> roots = categoryMapper.selectList(new LambdaQueryWrapper<Category>()
+                .eq(Category::getUserId, userId)
+                .isNull(Category::getParentId)
+                .eq(Category::getName, rootName)
+                .orderByAsc(Category::getId)
+                .last("LIMIT 1"));
+        if (roots.isEmpty()) {
+            return List.of();
+        }
+        // 逐层展开子分类（当前两级，循环兼容将来加层级）
+        List<Long> ids = new java.util.ArrayList<>();
+        List<Long> frontier = List.of(roots.get(0).getId());
+        ids.addAll(frontier);
+        while (!frontier.isEmpty()) {
+            List<Category> children = categoryMapper.selectList(new LambdaQueryWrapper<Category>()
+                    .eq(Category::getUserId, userId)
+                    .in(Category::getParentId, frontier));
+            frontier = children.stream().map(Category::getId).toList();
+            ids.addAll(frontier);
+        }
+        return ids;
+    }
+
+    @Override
     public List<Long> listCategoryAndSubIds(Long id) {
         // 校验归属：查不到或不属于当前用户抛 404
         Category category = loadOwned(id);

@@ -42,3 +42,7 @@ desktop.ini
 
 # Playwright MCP 浏览器快照/截图等本地产物
 .playwright-mcp/
+
+# 企微智能机器人本地凭据与会话状态（勿提交）
+wecom-bot/config.local.json
+wecom-bot/state.json
