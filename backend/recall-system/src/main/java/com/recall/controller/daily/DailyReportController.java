@@ -74,6 +74,13 @@ public class DailyReportController {
         return Result.ok(dailyReportService.monthList(month));
     }
 
+    @Operation(summary = "日报自动带入建议", description = "当天完成的「公司待办」（含子分类）中、还没关联进当天日报的待办；供编辑日报时自动带入")
+    @GetMapping("/{date}/suggestions")
+    public Result<List<com.recall.vo.daily.DailyReportSuggestVO>> suggestions(
+            @Parameter(description = "日期 YYYY-MM-DD") @PathVariable @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate date) {
+        return Result.ok(dailyReportService.suggestions(date));
+    }
+
     @Operation(summary = "日报详情", description = "按日期查询当天日报详情；不存在返回 404")
     @GetMapping("/{date}")
     public Result<DailyReportVO> getByDate(@Parameter(description = "日期 YYYY-MM-DD")

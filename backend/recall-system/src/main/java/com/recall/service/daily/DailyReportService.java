@@ -54,6 +54,17 @@ public interface DailyReportService {
     DailyReportVO save(LocalDate date, DailyReportSaveReq req);
 
     /**
+     * 保存指定用户某天的日报（无请求上下文场景，如定时自动填写）。
+     * <p>语义与 {@link #save(LocalDate, DailyReportSaveReq)} 一致：全量覆盖当天日报项。
+     *
+     * @param userId 用户
+     * @param date   日期
+     * @param req    保存请求
+     * @return 保存后的日报详情
+     */
+    DailyReportVO saveForUser(Long userId, LocalDate date, DailyReportSaveReq req);
+
+    /**
      * 删除指定日期的日报（物理删除，连带删工作内容项与关联）。
      *
      * @param date 日期 YYYY-MM-DD
@@ -70,4 +81,12 @@ public interface DailyReportService {
      * @return 日报实体列表；无数据返回空列表
      */
     List<DailyReport> listByDateRange(Long userId, LocalDate start, LocalDate end);
+
+    /**
+     * 日报自动带入建议：当天完成的「公司待办」（含子分类）中、还没关联进当天日报的待办。
+     *
+     * @param date 日期
+     * @return 建议列表（按完成时间升序）；其他分类的待办不返回
+     */
+    java.util.List<com.recall.vo.daily.DailyReportSuggestVO> suggestions(LocalDate date);
 }

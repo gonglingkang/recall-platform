@@ -42,6 +42,16 @@ public interface TodoService {
     List<TodoVO> listTodayForUser(Long userId);
 
     /**
+     * 查询指定用户某天完成、且属于给定分类的待办（日报自动带入用）。
+     *
+     * @param userId      用户
+     * @param date        完成日期（本地自然日）
+     * @param categoryIds 分类 ID（含子分类）；为空返回空列表
+     * @return 已完成待办（按完成时间升序）
+     */
+    List<TodoVO> listCompletedOnForCategories(Long userId, LocalDate date, java.util.Collection<Long> categoryIds);
+
+    /**
      * 查询指定月份的待办日历：按天分组，每天含当天创建、当天完成，以及生命周期跨越当天仍处理中的待办
      * （如上月创建、下月才完成的跨月待办，在当月每一天都会出现）。
      * <p>
@@ -198,4 +208,13 @@ public interface TodoService {
      * @return 待办实体列表
      */
     List<Todo> listByIds(List<Long> ids, boolean checkOwnership);
+
+    /**
+     * 按 ID 批量查询指定用户的待办（无请求上下文场景，如定时自动填写日报）。
+     *
+     * @param userId 用户
+     * @param ids    待办 ID
+     * @return 属于该用户的待办实体
+     */
+    List<Todo> listByIdsForUser(Long userId, List<Long> ids);
 }

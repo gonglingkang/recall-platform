@@ -89,6 +89,21 @@ public class TodoServiceImpl implements TodoService {
     }
 
     @Override
+    public List<TodoVO> listCompletedOnForCategories(Long userId, LocalDate date, java.util.Collection<Long> categoryIds) {
+        if (categoryIds == null || categoryIds.isEmpty()) {
+            return List.of();
+        }
+        return todoMapper.selectList(new LambdaQueryWrapper<Todo>()
+                        .eq(Todo::getUserId, userId)
+                        .eq(Todo::getStatus, TodoStatus.DONE.getValue())
+                        .in(Todo::getCategoryId, categoryIds)
+                        .ge(Todo::getDoneAt, date.atStartOfDay())
+                        .lt(Todo::getDoneAt, date.plusDays(1).atStartOfDay())
+                        .orderByAsc(Todo::getDoneAt))
+                .stream().map(this::toVO).toList();
+    }
+
+    @Override
     public TodoMonthVO monthCalendar(String month) {
         // 月份格式校验 YYYY-MM
         YearMonth ym;
@@ -415,6 +430,16 @@ public class TodoServiceImpl implements TodoService {
     /**
      * 按 id 批量查询待办实体（供 Service 间内部调用，禁止透传至 Controller/前端）。
      */
+    @Override
+    public List<Todo> listByIdsForUser(Long userId, List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return todoMapper.selectList(new LambdaQueryWrapper<Todo>()
+                .eq(Todo::getUserId, userId)
+                .in(Todo::getId, ids));
+    }
+
     @Override
     public List<Todo> listByIds(List<Long> ids, boolean checkOwnership) {
         if (ids == null || ids.isEmpty()) {

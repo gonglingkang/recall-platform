@@ -355,6 +355,16 @@
             请录入日报工作项，您可以为每项关联当天的日常待办事项：
           </p>
 
+          <!-- 自动带入：当天完成的公司待办（后端已排除已关联的） -->
+          <div v-if="remainingSuggestions.length > 0" class="suggest-bar">
+            <span class="suggest-text">
+              今天「公司待办」完成了 {{ remainingSuggestions.length }} 项，可一键带入
+            </span>
+            <button class="btn btn-secondary" style="height: 30px; padding: 0 12px; font-size: 12.5px;" @click="applySuggestions">
+              带入日报
+            </button>
+          </div>
+
           <div style="display: flex; flex-direction: column; gap: 12px;">
             <div v-for="(item, idx) in editorModal.items" :key="item.id" style="display: flex; flex-direction: column; gap: 6px;">
               <div
@@ -964,8 +974,18 @@ const editorModal = reactive({
   dayLabel: '',
   weekDayLabel: '',
   availableTodos: [] as any[],
-  items: [] as DailyReportItem[]
+  items: [] as DailyReportItem[],
+  // 自动带入建议：当天完成的「公司待办」，后端已排除已关联的
+  suggestions: [] as SuggestItem[]
 })
+
+/** 后端返回的日报自动带入建议 */
+interface SuggestItem {
+  todoId: number
+  content: string
+  progress: number
+  priority?: string
+}
 
 const mousedownTarget = ref<any>(null)
 
@@ -1592,18 +1612,64 @@ const openEditorModal = async (day: DayItem) => {
   editorModal.dayLabel = day.dayLabel
   editorModal.weekDayLabel = day.weekDayLabel
   editorModal.availableTodos = [] // Clear first to show fresh list
-  
-  if (day.savedItems.length > 0) {
+  editorModal.suggestions = []
+
+  const hadSavedItems = day.savedItems.length > 0
+  if (hadSavedItems) {
     editorModal.items = JSON.parse(JSON.stringify(day.savedItems))
   } else {
     editorModal.items = [{ id: Date.now().toString(), content: '', progress: 100, associatedTodoId: null }]
   }
-  
+
   editorModal.isOpen = true
 
-  // Fetch todos dynamically via API
-  const freshTodos = await todoStore.fetchTodosByDate(day.dateStr)
-  editorModal.availableTodos = freshTodos
+  // 同时拉当天待办与「已完成公司待办」建议
+  const [freshTodos, suggRes] = await Promise.all([
+    todoStore.fetchTodosByDate(day.dateStr),
+    request.get(`/api/daily-reports/${day.dateStr}/suggestions`).catch(() => ({ data: [] as SuggestItem[] }))
+  ])
+  const suggestions = ((suggRes as any)?.data || []) as SuggestItem[]
+  editorModal.suggestions = suggestions
+  // 建议里的待办可能不在当天待办列表里，合并进去保证关联标题/状态能显示
+  const merged = [...freshTodos]
+  suggestions.forEach(s => {
+    if (!merged.some(t => t.id === s.todoId)) {
+      merged.push({ id: s.todoId, title: s.content, status: 'done' } as any)
+    }
+  })
+  editorModal.availableTodos = merged
+
+  // 还没写过日报：直接用建议填充，省掉手动逐条选择
+  if (!hadSavedItems && suggestions.length > 0) {
+    editorModal.items = suggestions.map(toSuggestionItem)
+  }
+}
+
+const toSuggestionItem = (s: SuggestItem) => ({
+  id: `sugg-${s.todoId}`,
+  content: s.content,
+  progress: s.progress ?? 100,
+  associatedTodoId: s.todoId
+})
+
+/** 还没带入的建议（按关联待办去重，避免重复添加） */
+const remainingSuggestions = computed(() => {
+  const used = new Set(
+    editorModal.items.map(i => i.associatedTodoId).filter((id): id is number => !!id)
+  )
+  return editorModal.suggestions.filter(s => !used.has(s.todoId))
+})
+
+/** 一键把剩余建议追加为日报项 */
+const applySuggestions = () => {
+  const remaining = remainingSuggestions.value
+  if (remaining.length === 0) return
+  if (editorModal.items.length === 1
+      && !editorModal.items[0].content.trim()
+      && !editorModal.items[0].associatedTodoId) {
+    editorModal.items = []
+  }
+  editorModal.items.push(...remaining.map(toSuggestionItem))
 }
 
 const addEditorItem = () => {
@@ -2549,5 +2615,22 @@ onBeforeUnmount(() => {
 .btn-primary:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+/* 日报自动带入建议条 */
+.suggest-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+}
+.suggest-text {
+  font-size: 12.5px;
+  color: #15803d;
+  font-weight: 600;
 }
 </style>

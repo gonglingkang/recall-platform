@@ -13,6 +13,7 @@ import com.recall.entity.daily.DailyReport;
 import com.recall.entity.daily.DailyReportItem;
 import com.recall.entity.todo.Todo;
 import com.recall.enums.LeavePeriod;
+import com.recall.service.category.CategoryService;
 import com.recall.service.daily.DailyAttendanceService;
 import com.recall.service.daily.DailyForbiddenWords;
 import com.recall.service.daily.DailyLeaveService;
@@ -26,8 +27,10 @@ import com.recall.vo.daily.DailyAttendanceVO;
 import com.recall.vo.daily.DailyLeaveVO;
 import com.recall.vo.daily.DailyReportItemVO;
 import com.recall.vo.daily.DailyReportMonthVO;
+import com.recall.vo.daily.DailyReportSuggestVO;
 import com.recall.vo.daily.DailyReportVO;
 import com.recall.vo.daily.RelatedTodoVO;
+import com.recall.vo.todo.TodoVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -40,6 +43,7 @@ import java.time.LocalTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -73,6 +77,7 @@ public class DailyReportServiceImpl implements DailyReportService {
     private final DailyAttendanceService dailyAttendanceService;
     private final DailyForbiddenWords forbiddenWords;
     private final TodoService todoService;
+    private final CategoryService categoryService;
     private final ApplicationEventPublisher eventPublisher;
 
     /** 工作日加班起算时间 18:30 */
@@ -232,6 +237,39 @@ public class DailyReportServiceImpl implements DailyReportService {
                 .orderByAsc(DailyReport::getReportDate));
     }
 
+    @Override
+    public List<DailyReportSuggestVO> suggestions(LocalDate date) {
+        Long userId = UserContextHolder.requireUserId();
+        // 只带入「公司待办」分类（含子分类）当天完成的待办
+        List<Long> companyCategoryIds = categoryService.listCategoryTreeIds(userId, "公司待办");
+        List<TodoVO> completed = todoService.listCompletedOnForCategories(userId, date, companyCategoryIds);
+        if (completed.isEmpty()) {
+            return List.of();
+        }
+        // 已经关联进当天日报的待办不重复建议
+        Set<Long> linkedTodoIds = new HashSet<>();
+        DailyReport report = dailyReportMapper.selectOne(new LambdaQueryWrapper<DailyReport>()
+                .eq(DailyReport::getUserId, userId)
+                .eq(DailyReport::getReportDate, date));
+        if (report != null) {
+            List<DailyReportItem> items = dailyReportItemService.listByReportId(report.getId());
+            if (!items.isEmpty()) {
+                dailyReportItemTodoService.listByItemIds(items.stream().map(DailyReportItem::getId).toList())
+                        .forEach(rel -> linkedTodoIds.add(rel.getTodoId()));
+            }
+        }
+        return completed.stream()
+                .filter(t -> t.getId() != null && !linkedTodoIds.contains(t.getId()))
+                .map(t -> DailyReportSuggestVO.builder()
+                        .todoId(t.getId())
+                        .content(t.getTitle())
+                        .progress(100)
+                        .priority(t.getPriority())
+                        .doneAt(t.getDoneAt())
+                        .build())
+                .toList();
+    }
+
     // ===================== 写操作 =====================
 
     /**
@@ -247,15 +285,20 @@ public class DailyReportServiceImpl implements DailyReportService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public DailyReportVO save(LocalDate date, DailyReportSaveReq req) {
+        return saveForUser(UserContextHolder.requireUserId(), date, req);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DailyReportVO saveForUser(Long userId, LocalDate date, DailyReportSaveReq req) {
         // 1. 未来日期校验
         if (date.isAfter(LocalDate.now())) {
             throw new BusinessException(ResultCode.DAILY_REPORT_FUTURE_DATE);
         }
-        Long userId = UserContextHolder.requireUserId();
         // 2. 禁用词校验（公司合规要求，逐项定位）
         validateForbiddenWords(req.getItems());
         // 3. 收集全部关联待办 id（去重），校验归属 + 当天相关
-        validateRelatedTodos(date, req.getItems());
+        validateRelatedTodos(userId, date, req.getItems());
 
         // 3. upsert 日报主表（同用户同日期唯一）
         DailyReport report = dailyReportMapper.selectOne(new LambdaQueryWrapper<DailyReport>()
@@ -319,7 +362,7 @@ public class DailyReportServiceImpl implements DailyReportService {
      * @param date  日报日期
      * @param items 日报项请求列表
      */
-    private void validateRelatedTodos(LocalDate date, List<DailyReportItemReq> items) {
+    private void validateRelatedTodos(Long userId, LocalDate date, List<DailyReportItemReq> items) {
         List<Long> todoIds = items.stream()
                 .filter(i -> i.getTodoIds() != null && !i.getTodoIds().isEmpty())
                 .flatMap(i -> i.getTodoIds().stream())
@@ -328,8 +371,11 @@ public class DailyReportServiceImpl implements DailyReportService {
         if (todoIds.isEmpty()) {
             return;
         }
-        // 归属校验：任一不存在或不属于当前用户抛 404
-        List<Todo> todos = todoService.listByIds(todoIds, true);
+        // 归属校验：任一不存在或不属于该用户抛 404
+        List<Todo> todos = todoService.listByIdsForUser(userId, todoIds);
+        if (todos.size() != todoIds.size()) {
+            throw new BusinessException(ResultCode.NOT_FOUND);
+        }
         // 当天相关校验：createdAt ≤ date 且（doneAt 为空 或 doneAt ≥ date）
         for (Todo todo : todos) {
             if (!isRelatedOnDate(todo, date)) {
