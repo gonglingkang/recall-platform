@@ -51,6 +51,11 @@ public class ReminderPushServiceImpl implements ReminderPushService {
         return pushContent(userId, content, "晚间回顾");
     }
 
+    @Override
+    public boolean pushMessage(Long userId, String content) {
+        return pushContent(userId, content, "业务通知");
+    }
+
     /** 统一推送入口：未配置通道或内容为空时跳过 */
     private boolean pushContent(Long userId, String content, String label) {
         boolean hasBot = botEndpoint != null && !botEndpoint.isBlank();

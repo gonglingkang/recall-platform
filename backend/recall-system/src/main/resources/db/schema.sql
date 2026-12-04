@@ -497,3 +497,24 @@ CREATE TABLE `reminders` (
     UNIQUE KEY `uk_user_date_key` (`user_id`, `remind_date`, `source_key`),
     KEY `idx_user_date` (`user_id`, `remind_date`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='今日提醒';
+
+-- ---------------------------------------------------------------------
+-- OA 绩效面谈自动填写记录表 oa_performance_interviews
+-- 绩效面谈由行政统一发起（时间不固定），每天中午检查门户待办；
+-- 找到后按详情里的「考核期」生成本期/下期内容，填入表单并只暂存待办，再企微通知。
+-- ---------------------------------------------------------------------
+DROP TABLE IF EXISTS `oa_performance_interviews`;
+CREATE TABLE `oa_performance_interviews` (
+    `id`         BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `user_id`    BIGINT       NOT NULL COMMENT '所属用户(数据隔离)',
+    `title`      VARCHAR(300) NOT NULL COMMENT 'OA待办标题(唯一标识)',
+    `period`     VARCHAR(7)   DEFAULT NULL COMMENT '考核期 YYYY-MM(取自详情)',
+    `status`     TINYINT      NOT NULL DEFAULT 0 COMMENT '状态: 0已发现 1已暂存 2失败',
+    `content`    TEXT         DEFAULT NULL COMMENT '填写内容(四段)',
+    `error_msg`  VARCHAR(1000) DEFAULT NULL COMMENT '失败原因',
+    `filled_at`  DATETIME     DEFAULT NULL COMMENT '暂存完成时间',
+    `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_user_title` (`user_id`, `title`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='OA绩效面谈自动填写记录';

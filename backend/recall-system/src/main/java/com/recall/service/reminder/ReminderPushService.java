@@ -24,4 +24,13 @@ public interface ReminderPushService {
      * @return true=已推送；false=未配置或今天没有回顾内容
      */
     boolean pushEvening(Long userId);
+
+    /**
+     * 推送任意 markdown 消息到企微（绩效面谈结果等业务通知复用同一通道）。
+     *
+     * @param userId  用户
+     * @param content markdown 内容
+     * @return true=已推送；false=未配置通道
+     */
+    boolean pushMessage(Long userId, String content);
 }

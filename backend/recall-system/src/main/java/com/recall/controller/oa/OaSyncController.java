@@ -37,6 +37,7 @@ public class OaSyncController {
 
     private final OaSyncService oaSyncService;
     private final OaAttendanceSyncService oaAttendanceSyncService;
+    private final com.recall.service.oa.OaPerformanceInterviewService oaPerformanceInterviewService;
 
     @Operation(summary = "手动触发同步", description = "异步执行（约1-3分钟），同周进行中返回 4802；只暂存待办不提交")
     @PostMapping("/weeks/{date}/trigger")
@@ -68,6 +69,20 @@ public class OaSyncController {
                                           @RequestParam(defaultValue = "10") int limit) {
         Long userId = UserContextHolder.requireUserId();
         return Result.ok(oaSyncService.listLogs(userId, limit));
+    }
+
+    @Operation(summary = "手动检查并填写绩效面谈", description = "登录 OA 查找门户待办里的绩效面谈，生成内容后只暂存待办（不提交），并企微通知；没有待办时返回 found=false")
+    @PostMapping("/performance-interview/trigger")
+    public Result<com.recall.service.oa.browser.OaPerformanceReviewClient.FillResult> triggerPerformanceInterview() {
+        Long userId = UserContextHolder.requireUserId();
+        return Result.ok(oaPerformanceInterviewService.scanAndFillByUserId(userId));
+    }
+
+    @Operation(summary = "探测绩效面谈表单", description = "登录 OA 打开门户待办里的绩效面谈，抓取字段结构与页面快照（只读，不填写不暂存）")
+    @PostMapping("/performance-interview/discover")
+    public Result<com.recall.service.oa.browser.OaPerformanceReviewClient.DiscoverResult> discoverPerformanceInterview() {
+        Long userId = UserContextHolder.requireUserId();
+        return Result.ok(oaPerformanceInterviewService.discoverForUser(userId));
     }
 
     @Operation(summary = "手动触发考勤抓取", description = "补抓缺失的打卡记录、跟进请假并同步到 OA（每天08:00也会自动执行）；同步执行，人数多时耗时较长")
