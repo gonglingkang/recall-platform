@@ -55,10 +55,38 @@ public class DailyBriefingServiceImpl implements DailyBriefingService {
     private final OaSyncService oaSyncService;
     private final DailyReportService dailyReportService;
     private final CategoryService categoryService;
+    private final com.recall.service.llm.LlmService llmService;
 
     /** 「今天优先做」只看这两类待办：公司待办优先，没有才看学习待办 */
     private static final String COMPANY_CATEGORY = "公司待办";
     private static final String STUDY_CATEGORY = "学习待办";
+
+    /** 早间简报：规则只负责取数据，措辞与结构交给大模型 */
+    private static final String MORNING_SYSTEM_PROMPT = """
+            你是一位二十岁出头、亲切活泼的姐姐，正在帮用户梳理今天要做什么，语气温柔又有元气，让用户看了心情舒畅、工作顺心。
+            要求：
+            1. 只使用用户提供的数据，不得编造任何事实；
+            2. 中文，直接输出 markdown 正文，不要代码块、不要解释你的写作过程；
+            3. 不要套固定模板：结构、小标题、措辞可以按当天内容自然组织，简洁优先；
+            4. 有文档就给可点击的 markdown 链接，有会议就写清时间与地点，有待办就点明优先级与是否逾期；
+            5. 没有数据的部分直接略过，不要写「暂无」凑结构；
+            6. 语气可以带一点「呀、啦、哦」和少量 emoji，关心但不暧昧、不油腻、不堆网络梗；数据本身要准确；
+            7. **企业微信机器人不渲染 markdown 表格，禁止使用表格**；列表用「- 」短句，重点可用 **加粗** 或 ## 小标题；
+            8. 整体控制在 60 行以内，适合手机阅读。
+            """;
+
+    /** 晚间回顾：同样由大模型组织语言 */
+    private static final String EVENING_SYSTEM_PROMPT = """
+            你是一位二十岁出头、亲切活泼的姐姐，正在和用户一起回顾今天，语气温柔又有元气，让用户感到被关心、心情放松。
+            要求：
+            1. 只使用用户提供的数据，不得编造任何事实；
+            2. 中文，直接输出 markdown 正文，不要代码块、不要解释写作过程；
+            3. 不要套固定模板：可按「会议 / 待办」自然分段，也可以写成一段简洁总结，重点清晰；
+            4. 数据里没有的部分直接略过；
+            5. 语气可以带一点「呀、啦、哦」和少量 emoji，关心但不暧昧、不油腻；数据本身要准确；
+            6. **企业微信机器人不渲染 markdown 表格，禁止使用表格**；列表用「- 」短句，重点可用 **加粗**；
+            7. 整体控制在 40 行以内，适合手机阅读。
+            """;
 
     @Override
     public String buildMarkdown(Long userId) {
@@ -75,7 +103,107 @@ public class DailyBriefingServiceImpl implements DailyBriefingService {
         if (documents.isEmpty() && meetings.isEmpty() && todos.isEmpty() && extra == null) {
             return null;
         }
+        String llmContent = chat(MORNING_SYSTEM_PROMPT, morningData(today, documents, meetings, todos, extra));
+        if (llmContent != null) {
+            return llmContent;
+        }
+        return ruleMorning(today, documents, meetings, todos, extra);
+    }
 
+    @Override
+    public String buildEveningMarkdown(Long userId) {
+        LocalDate today = LocalDate.now();
+        LocalDateTime now = LocalDateTime.now();
+        List<OaMeetingVO> meetings = oaMeetingService.listAllByStartDate(userId, today);
+        List<OaMeetingVO> attended = meetings.stream()
+                .filter(m -> (m.getStatus() == null || m.getStatus() == 0)
+                        && m.getEndTime() != null && m.getEndTime().isBefore(now))
+                .toList();
+        List<OaMeetingVO> cancelled = meetings.stream()
+                .filter(m -> m.getStatus() != null && m.getStatus() == 1)
+                .toList();
+        List<TodoVO> completed = todoService.listCompletedOnForCategories(
+                userId, today, categoryService.listCategoryTreeIds(userId, COMPANY_CATEGORY));
+        if (attended.isEmpty() && cancelled.isEmpty() && completed.isEmpty()) {
+            return null;
+        }
+        String llmContent = chat(EVENING_SYSTEM_PROMPT, eveningData(today, attended, cancelled, completed));
+        if (llmContent != null) {
+            return llmContent;
+        }
+        return ruleEvening(today, attended, cancelled, completed);
+    }
+
+    /** 调大模型；失败或空输出返回 null，由调用方回退规则文案 */
+    private String chat(String systemPrompt, String userPrompt) {
+        try {
+            String content = llmService.chat(systemPrompt, userPrompt);
+            return content == null || content.isBlank() ? null : content.trim();
+        } catch (Exception e) {
+            log.warn("每日简报大模型生成失败，回退规则文案: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /** 早间素材（纯文本，交给模型组织语言） */
+    private String morningData(LocalDate today, List<RequirementDocumentVO> documents,
+                               List<OaMeetingVO> meetings, List<TodoVO> todos, String extra) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("日期：").append(today.format(DATE_TITLE)).append(" ")
+                .append(WEEKDAYS[today.getDayOfWeek().getValue() - 1]).append("\n\n");
+        if (!documents.isEmpty()) {
+            sb.append("今天收集到的文档：\n");
+            documents.forEach(d -> sb.append("- ").append(d.getTitle()).append(" | ").append(d.getUrl()).append("\n"));
+            sb.append("\n");
+        }
+        if (!meetings.isEmpty()) {
+            sb.append("今天的会议：\n");
+            meetings.forEach(m -> sb.append("- ").append(HHMM.format(m.getStartTime())).append("-")
+                    .append(HHMM.format(m.getEndTime())).append(" ").append(m.getTitle())
+                    .append(m.getLocation() == null || m.getLocation().isBlank() ? "" : " | " + m.getLocation())
+                    .append("\n"));
+            sb.append("\n");
+        }
+        if (!todos.isEmpty()) {
+            sb.append("今天优先做的事（已按优先级筛过）：\n");
+            todos.forEach(t -> sb.append("- ").append(priorityTag(t.getPriority()))
+                    .append(t.getTitle()).append(overdueSuffix(t, today)).append("\n"));
+            sb.append("\n");
+        }
+        if (extra != null) {
+            sb.append("其他提醒：\n").append(extra);
+        }
+        return sb.toString();
+    }
+
+    /** 晚间素材 */
+    private String eveningData(LocalDate today, List<OaMeetingVO> attended,
+                               List<OaMeetingVO> cancelled, List<TodoVO> completed) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("日期：").append(today.format(DATE_TITLE)).append(" ")
+                .append(WEEKDAYS[today.getDayOfWeek().getValue() - 1]).append("\n\n");
+        if (!attended.isEmpty()) {
+            sb.append("已参加的会议：\n");
+            attended.forEach(m -> sb.append("- ").append(HHMM.format(m.getStartTime())).append("-")
+                    .append(HHMM.format(m.getEndTime())).append(" ").append(m.getTitle()).append("\n"));
+            sb.append("\n");
+        }
+        if (!cancelled.isEmpty()) {
+            sb.append("被取消的会议：\n");
+            cancelled.forEach(m -> sb.append("- ").append(m.getTitle()).append("\n"));
+            sb.append("\n");
+        }
+        if (!completed.isEmpty()) {
+            sb.append("今天完成的公司待办：\n");
+            completed.forEach(t -> sb.append("- ").append(priorityTag(t.getPriority()))
+                    .append(t.getTitle()).append("\n"));
+        }
+        return sb.toString();
+    }
+
+    /** 规则文案兜底（大模型不可用时） */
+    private String ruleMorning(LocalDate today, List<RequirementDocumentVO> documents,
+                               List<OaMeetingVO> meetings, List<TodoVO> todos, String extra) {
         StringBuilder sb = new StringBuilder();
         sb.append("## 今天（").append(today.format(DATE_TITLE)).append(" ")
                 .append(WEEKDAYS[today.getDayOfWeek().getValue() - 1]).append("）\n");
@@ -115,24 +243,9 @@ public class DailyBriefingServiceImpl implements DailyBriefingService {
         return sb.toString();
     }
 
-    @Override
-    public String buildEveningMarkdown(Long userId) {
-        LocalDate today = LocalDate.now();
-        LocalDateTime now = LocalDateTime.now();
-        List<OaMeetingVO> meetings = oaMeetingService.listAllByStartDate(userId, today);
-        List<OaMeetingVO> attended = meetings.stream()
-                .filter(m -> (m.getStatus() == null || m.getStatus() == 0)
-                        && m.getEndTime() != null && m.getEndTime().isBefore(now))
-                .toList();
-        List<OaMeetingVO> cancelled = meetings.stream()
-                .filter(m -> m.getStatus() != null && m.getStatus() == 1)
-                .toList();
-        List<TodoVO> completed = todoService.listCompletedOnForCategories(
-                userId, today, categoryService.listCategoryTreeIds(userId, COMPANY_CATEGORY));
-        if (attended.isEmpty() && cancelled.isEmpty() && completed.isEmpty()) {
-            return null;
-        }
-
+    /** 规则文案兜底（晚间） */
+    private String ruleEvening(LocalDate today, List<OaMeetingVO> attended,
+                               List<OaMeetingVO> cancelled, List<TodoVO> completed) {
         StringBuilder sb = new StringBuilder();
         sb.append("## 今天回顾（").append(today.format(DATE_TITLE)).append(" ")
                 .append(WEEKDAYS[today.getDayOfWeek().getValue() - 1]).append("）\n");

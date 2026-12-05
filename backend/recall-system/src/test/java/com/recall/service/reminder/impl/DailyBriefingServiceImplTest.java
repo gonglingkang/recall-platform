@@ -17,9 +17,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -40,12 +42,13 @@ class DailyBriefingServiceImplTest {
     private final OaSyncService oaSyncService = mock(OaSyncService.class);
     private final DailyReportService dailyReportService = mock(DailyReportService.class);
     private final CategoryService categoryService = mock(CategoryService.class);
+    private final com.recall.service.llm.LlmService llmService = mock(com.recall.service.llm.LlmService.class);
 
     private static final long COMPANY_CATEGORY_ID = 612L;
     private static final long STUDY_CATEGORY_ID = 627L;
 
     private final DailyBriefingServiceImpl briefingService = new DailyBriefingServiceImpl(
-            documentService, meetingService, todoService, oaSyncService, dailyReportService, categoryService);
+            documentService, meetingService, todoService, oaSyncService, dailyReportService, categoryService, llmService);
 
     @BeforeEach
     void setUp() {
@@ -56,6 +59,32 @@ class DailyBriefingServiceImplTest {
                 .thenReturn(List.of(COMPANY_CATEGORY_ID));
         when(categoryService.listCategoryTreeIds(anyLong(), org.mockito.ArgumentMatchers.eq("学习待办")))
                 .thenReturn(List.of(STUDY_CATEGORY_ID));
+    }
+
+    @Test
+    void buildMarkdown_llmAvailable_shouldUseLlmContent() {
+        when(documentService.listMinutesCollectedOn(anyLong(), any())).thenReturn(List.of(
+                document("需求传递会议纪要", "https://doc.weixin.qq.com/doc/1")));
+        when(meetingService.listByStartDate(anyLong(), any())).thenReturn(List.of());
+        when(todoService.listTodayForUser(anyLong())).thenReturn(List.of());
+        when(llmService.chat(anyString(), anyString())).thenReturn("## 今天手写风格\n- 只有模型组织的内容");
+
+        String md = briefingService.buildMarkdown(1L);
+
+        assertEquals("## 今天手写风格\n- 只有模型组织的内容", md, "有模型输出时不套固定模板");
+    }
+
+    @Test
+    void buildMarkdown_llmFails_shouldFallbackToRules() {
+        when(documentService.listMinutesCollectedOn(anyLong(), any())).thenReturn(List.of(
+                document("需求传递会议纪要", "https://doc.weixin.qq.com/doc/1")));
+        when(meetingService.listByStartDate(anyLong(), any())).thenReturn(List.of());
+        when(todoService.listTodayForUser(anyLong())).thenReturn(List.of());
+        when(llmService.chat(anyString(), anyString())).thenThrow(new RuntimeException("网关不可用"));
+
+        String md = briefingService.buildMarkdown(1L);
+
+        assertTrue(md.contains("📄 今天收集到的文档（1）"), "模型失败回退规则文案");
     }
 
     @Test
