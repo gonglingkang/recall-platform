@@ -38,10 +38,9 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
   },
   {
+    // 旧的定时待办入口已并入「定时任务」的系统任务/定时待办 Tab，旧链接重定向过去
     path: '/todo-templates',
-    name: 'todo-templates',
-    component: () => import('@/views/todo/TodoTemplateView.vue'),
-    meta: { requiresAuth: true },
+    redirect: '/scheduled-tasks',
   },
   {
     path: '/scheduled-tasks',
