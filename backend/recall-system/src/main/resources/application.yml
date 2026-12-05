@@ -75,8 +75,7 @@ recall:
     owner-user-id: 140
   reminder:
     # 企业微信群机器人 webhook（群聊 → 群机器人 → 复制 Webhook 地址）；为空则不用这条通道
-    wecom-webhook: ""
-    # 本地企微智能机器人长连接服务（wecom-bot/index.js）的推送地址；用 Bot ID+Secret 那条通道时配置
+    wecom-webhook: ""    # 本地企微智能机器人长连接服务（wecom-bot/index.js）的推送地址；用 Bot ID+Secret 那条通道时配置
     bot-endpoint: http://127.0.0.1:20100/send
     # 推送归属用户（平台单人使用）
     owner-user-id: 140
@@ -84,6 +83,9 @@ recall:
     morning-cron: 0 15 8 * * ?
     evening-cron: 0 0 18 * * ?
     evening-late-cron: 0 0 21 * * ?
+  system-tasks:
+    # 系统任务（定时任务页）的归属用户：开关/执行记录按该用户存；平台单人使用
+    owner-user-id: 140
   llm:
     # 绩效面谈大模型网关（Anthropic 协议，POST {base-url}/v1/messages）
     base-url: http://192.168.3.77:13000

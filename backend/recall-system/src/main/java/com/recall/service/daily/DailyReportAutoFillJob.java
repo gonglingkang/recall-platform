@@ -1,5 +1,6 @@
 package com.recall.service.daily;
 
+import com.recall.enums.SystemTaskKey;
 import com.recall.service.holiday.HolidayService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,6 +26,7 @@ public class DailyReportAutoFillJob {
 
     private final DailyReportAutoFillService autoFillService;
     private final HolidayService holidayService;
+    private final com.recall.service.systemtask.SystemTaskLogSupport logSupport;
 
     @Value("${recall.daily.auto-fill.enabled:true}")
     private boolean enabled;
@@ -51,12 +53,11 @@ public class DailyReportAutoFillJob {
     }
 
     private void fill(String slot) {
-        try {
+        logSupport.runAuto(SystemTaskKey.DAILY_AUTOFILL, ownerUserId, () -> {
             boolean filled = autoFillService.autoFillToday(ownerUserId);
             log.info("日报定时自动填写({}): userId={}, filled={}", slot, ownerUserId, filled);
-        } catch (Exception e) {
-            log.warn("日报定时自动填写失败({}): userId={}, err={}", slot, ownerUserId, e.getMessage());
-        }
+            return (filled ? "已补充并保存日报" : "没有可补的内容") + "（" + slot + "）";
+        });
     }
 
     /** 休息日不填（含法定节假日；补班日按工作日处理） */

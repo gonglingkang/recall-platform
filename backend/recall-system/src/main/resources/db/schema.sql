@@ -518,3 +518,35 @@ CREATE TABLE `oa_performance_interviews` (
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_user_title` (`user_id`, `title`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='OA绩效面谈自动填写记录';
+
+-- ---------------------------------------------------------------------
+-- 系统任务开关 system_task_states + 执行记录 task_run_logs
+-- 「定时任务」页的系统任务分区：内置定时任务（考勤/会议/简报/绩效面谈/日报自动填写等）
+-- 的启用开关与每次执行（自动/手动）结果，供页面展示「上次执行」与手动触发。
+-- ---------------------------------------------------------------------
+DROP TABLE IF EXISTS `system_task_states`;
+CREATE TABLE `system_task_states` (
+    `id`         BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `user_id`    BIGINT      NOT NULL COMMENT '所属用户',
+    `task_key`   VARCHAR(50) NOT NULL COMMENT '任务标识',
+    `enabled`    TINYINT     NOT NULL DEFAULT 1 COMMENT '是否启用: 0停用 1启用',
+    `created_at` DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_user_task` (`user_id`, `task_key`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='系统任务开关';
+
+DROP TABLE IF EXISTS `task_run_logs`;
+CREATE TABLE `task_run_logs` (
+    `id`           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `user_id`      BIGINT       NOT NULL COMMENT '所属用户',
+    `task_key`     VARCHAR(50)  NOT NULL COMMENT '任务标识',
+    `trigger_type` TINYINT      NOT NULL COMMENT '触发方式: 1自动 2手动',
+    `status`       TINYINT      NOT NULL COMMENT '状态: 1运行中 2成功 3失败',
+    `message`      VARCHAR(1000) DEFAULT NULL COMMENT '结果摘要/失败原因',
+    `started_at`   DATETIME     NOT NULL,
+    `ended_at`     DATETIME     DEFAULT NULL,
+    `created_at`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_user_task_started` (`user_id`, `task_key`, `started_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='系统任务执行记录';

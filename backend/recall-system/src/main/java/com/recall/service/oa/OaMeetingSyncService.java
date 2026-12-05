@@ -10,10 +10,12 @@ import com.recall.entity.oa.OaMeeting;
 import com.recall.entity.oa.OaUserConfig;
 import com.recall.entity.todo.Todo;
 import com.recall.enums.Priority;
+import com.recall.enums.SystemTaskKey;
 import com.recall.service.category.CategoryService;
 import com.recall.service.oa.browser.OaMeetingClient;
 import com.recall.service.oa.browser.OaUserLockManager;
 import com.recall.service.todo.TodoService;
+import com.recall.service.systemtask.SystemTaskLogSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -49,6 +51,11 @@ public class OaMeetingSyncService {
     private final CategoryService categoryService;
     private final TodoService todoService;
     private final OaMeetingMinutesLinkService minutesLinkService;
+    private final SystemTaskLogSupport logSupport;
+    private final com.recall.service.holiday.HolidayService holidayService;
+
+    @Value("${recall.system-tasks.owner-user-id:140}")
+    private Long systemTaskOwnerId;
 
     /** 会议待办归到这个分类（用户库里配置好的「会议事项」） */
     private static final String MEETING_CATEGORY_NAME = "会议事项";
@@ -66,20 +73,27 @@ public class OaMeetingSyncService {
      */
     @Scheduled(cron = "${recall.oa.meetings.cron:0 10 8 * * ?}", zone = "Asia/Shanghai")
     public void scheduledSync() {
-        log.info("OA 待开会议定时抓取开始");
-        int handled = 0;
-        for (OaUserConfig config : oaConfigService.listAll()) {
-            try {
-                syncUser(config);
-                handled++;
-            } catch (BusinessException e) {
-                // 浏览器被占用、配置不全等属预期情况，跳过该用户
-                log.info("OA 待开会议跳过: userId={}, reason={}", config.getUserId(), e.getMessage());
-            } catch (Exception e) {
-                log.warn("OA 待开会议抓取失败: userId={}, err={}", config.getUserId(), e.getMessage());
-            }
+        // 只在工作日执行：周末/法定节假日跳过（补班日按工作日）
+        if (holidayService.isRestDay(LocalDate.now())) {
+            return;
         }
-        log.info("OA 待开会议定时抓取结束: 处理用户数={}", handled);
+        logSupport.runAuto(SystemTaskKey.OA_MEETINGS, systemTaskOwnerId, () -> {
+            log.info("OA 待开会议定时抓取开始");
+            int handled = 0;
+            for (OaUserConfig config : oaConfigService.listAll()) {
+                try {
+                    syncUser(config);
+                    handled++;
+                } catch (BusinessException e) {
+                    // 浏览器被占用、配置不全等属预期情况，跳过该用户
+                    log.info("OA 待开会议跳过: userId={}, reason={}", config.getUserId(), e.getMessage());
+                } catch (Exception e) {
+                    log.warn("OA 待开会议抓取失败: userId={}, err={}", config.getUserId(), e.getMessage());
+                }
+            }
+            log.info("OA 待开会议定时抓取结束: 处理用户数={}", handled);
+            return "处理用户数 " + handled;
+        });
     }
 
     /**

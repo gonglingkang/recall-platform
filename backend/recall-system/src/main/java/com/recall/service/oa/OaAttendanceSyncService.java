@@ -9,10 +9,12 @@ import com.recall.entity.daily.DailyLeaveRecord;
 import com.recall.entity.oa.OaUserConfig;
 import com.recall.enums.OaSyncStatus;
 import com.recall.enums.OaSyncTriggerType;
+import com.recall.enums.SystemTaskKey;
 import com.recall.service.daily.DailyAttendanceService;
 import com.recall.service.daily.DailyLeaveService;
 import com.recall.service.oa.browser.OaAttendanceClient;
 import com.recall.service.oa.browser.OaUserLockManager;
+import com.recall.service.systemtask.SystemTaskLogSupport;
 import com.recall.vo.oa.OaSyncLogVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -65,6 +67,11 @@ public class OaAttendanceSyncService {
     private final OaAttendanceClient oaAttendanceClient;
     private final OaUserLockManager oaUserLockManager;
     private final OaSyncService oaSyncService;
+    private final SystemTaskLogSupport logSupport;
+    private final com.recall.service.holiday.HolidayService holidayService;
+
+    @Value("${recall.system-tasks.owner-user-id:140}")
+    private Long systemTaskOwnerId;
 
     /** 请假审批可能晚于次日：出勤异常且没有请假的考勤、尚未写入 OA 的请假，都在这么多天内每天跟进 */
     private static final int LEAVE_FOLLOW_UP_DAYS = 14;
@@ -80,8 +87,15 @@ public class OaAttendanceSyncService {
      */
     @Scheduled(cron = "${recall.oa.attendance.cron:0 0 8 * * ?}", zone = "Asia/Shanghai")
     public void scheduledFetch() {
-        log.info("OA 考勤定时抓取开始");
-        syncAll();
+        // 只在工作日执行：周末/法定节假日跳过（补班日按工作日）
+        if (holidayService.isRestDay(today())) {
+            return;
+        }
+        logSupport.runAuto(SystemTaskKey.OA_ATTENDANCE, systemTaskOwnerId, () -> {
+            log.info("OA 考勤定时抓取开始");
+            int handled = syncAll();
+            return "处理用户数 " + handled;
+        });
     }
 
     /**

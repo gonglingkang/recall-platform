@@ -1,5 +1,6 @@
 package com.recall.service.reminder;
 
+import com.recall.enums.SystemTaskKey;
 import com.recall.service.holiday.HolidayService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,18 +26,21 @@ public class ReminderPushJob {
 
     private final ReminderPushService reminderPushService;
     private final HolidayService holidayService;
+    private final com.recall.service.systemtask.SystemTaskLogSupport logSupport;
 
     @Value("${recall.reminder.owner-user-id:140}")
     private Long ownerUserId;
 
     @Scheduled(cron = "${recall.reminder.morning-cron:0 15 8 * * ?}", zone = "Asia/Shanghai")
     public void pushMorning() {
-        try {
-            boolean pushed = reminderPushService.pushToday(ownerUserId);
-            log.info("今日提醒早间推送: userId={}, pushed={}", ownerUserId, pushed);
-        } catch (Exception e) {
-            log.warn("今日提醒早间推送异常: userId={}, err={}", ownerUserId, e.getMessage());
+        // 早间简报只在工作日发（周末/法定节假日跳过，补班日按工作日）
+        if (skipToday()) {
+            return;
         }
+        logSupport.runAuto(SystemTaskKey.REMINDER_MORNING, ownerUserId, () -> {
+            boolean pushed = reminderPushService.pushToday(ownerUserId);
+            return pushed ? "已推送早间简报" : "无内容或推送通道未配置";
+        });
     }
 
     /** 晚间回顾 18:00（周二/周三不在这里跑） */
@@ -45,7 +49,7 @@ public class ReminderPushJob {
         if (skipToday() || isTuesdayOrWednesday()) {
             return;
         }
-        pushEvening("18:00");
+        pushEveningNow("18:00");
     }
 
     /** 周二/周三晚间回顾 21:00 */
@@ -54,16 +58,14 @@ public class ReminderPushJob {
         if (skipToday() || !isTuesdayOrWednesday()) {
             return;
         }
-        pushEvening("21:00");
+        pushEveningNow("21:00");
     }
 
-    private void pushEvening(String slot) {
-        try {
+    private void pushEveningNow(String slot) {
+        logSupport.runAuto(SystemTaskKey.REMINDER_EVENING, ownerUserId, () -> {
             boolean pushed = reminderPushService.pushEvening(ownerUserId);
-            log.info("今日提醒晚间推送({}): userId={}, pushed={}", slot, ownerUserId, pushed);
-        } catch (Exception e) {
-            log.warn("今日提醒晚间推送异常({}): userId={}, err={}", slot, ownerUserId, e.getMessage());
-        }
+            return (pushed ? "已推送晚间回顾" : "无内容或推送通道未配置") + "（" + slot + "）";
+        });
     }
 
     /** 休息日不推晚间回顾（周末/法定节假日；补班日按工作日处理） */

@@ -44,6 +44,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
   },
   {
+    path: '/scheduled-tasks',
+    name: 'scheduled-tasks',
+    component: () => import('@/views/todo/ScheduledTasksView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
     path: '/category/:id',
     name: 'category',
     component: () => import('@/views/todo/CategoryView.vue'),

@@ -1,7 +1,7 @@
 <template>
-  <div class="todo-template-view">
-    <!-- Header -->
-    <div class="view-header">
+  <div class="todo-template-view" :class="{ embedded: props.embedded }">
+    <!-- Header（嵌入「定时任务」页面时由外层提供标题与切换，这里只保留新增入口） -->
+    <div v-if="!embedded" class="view-header">
       <div class="title-row">
         <div class="title-meta-left">
           <h2>定时待办</h2>
@@ -14,6 +14,17 @@
           <span>新增模板</span>
         </button>
       </div>
+    </div>
+
+    <!-- 嵌入式工具条：标题与说明由外层 Tab 提供 -->
+    <div v-else class="embedded-toolbar">
+      <p class="subtitle-lbl">配置周期规则与生成时间点，系统自动生成待办；未完成时不生成下一条，完成后继续</p>
+      <button class="add-btn" @click="openCreateModal">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" style="width: 15px; height: 15px;">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+        </svg>
+        <span>新增模板</span>
+      </button>
     </div>
 
     <!-- List -->
@@ -197,6 +208,9 @@ import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useTodoStore } from '@/stores/todo'
 import request from '@/api/request'
+
+/** 嵌入「定时任务」页面时隐藏自身页头，只保留操作入口 */
+const props = defineProps<{ embedded?: boolean }>()
 
 interface TemplateItem {
   id: number
@@ -474,6 +488,20 @@ const confirmDelete = async (t: TemplateItem) => {
   margin: 0 auto;
   padding-bottom: 60px;
   color: #334155;
+}
+/* 嵌入「定时任务」页时由外层控制宽度，避免 margin:auto 在 flex 列里收缩成内容宽度 */
+.todo-template-view.embedded {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding-bottom: 0;
+}
+.embedded-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
 }
 
 .view-header {
