@@ -64,9 +64,14 @@ public class SystemTaskServiceImpl implements SystemTaskService {
 
     @Override
     public SystemTaskVO run(String key) {
+        return run(key, null);
+    }
+
+    @Override
+    public SystemTaskVO run(String key, java.time.LocalDate date) {
         SystemTaskKey task = requireTask(key);
         Long userId = UserContextHolder.requireUserId();
-        logSupport.runManual(task, userId, () -> execute(task, userId));
+        logSupport.runManual(task, userId, () -> execute(task, userId, date));
         return toVO(task, userId);
     }
 
@@ -106,7 +111,7 @@ public class SystemTaskServiceImpl implements SystemTaskService {
     }
 
     /** 手动执行的具体动作；返回结果摘要 */
-    private String execute(SystemTaskKey task, Long userId) {
+    private String execute(SystemTaskKey task, Long userId, java.time.LocalDate date) {
         switch (task) {
             case OA_ATTENDANCE -> {
                 int handled = attendanceSyncService.syncAll();
@@ -152,7 +157,9 @@ public class SystemTaskServiceImpl implements SystemTaskService {
                 return "发现 " + found + " 个，填写 " + filled + " 个";
             }
             case DAILY_AUTOFILL -> {
-                boolean filled = dailyReportAutoFillService.autoFillToday(userId);
+                boolean filled = date != null
+                        ? dailyReportAutoFillService.autoFillDate(userId, date)
+                        : dailyReportAutoFillService.autoFillToday(userId);
                 return filled ? "已补充并保存日报" : "没有可补的内容";
             }
             case TODO_TEMPLATE -> {

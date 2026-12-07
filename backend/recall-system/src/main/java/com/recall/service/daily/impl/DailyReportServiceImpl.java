@@ -311,8 +311,8 @@ public class DailyReportServiceImpl implements DailyReportService {
             dailyReportMapper.insert(report);
             log.info("创建日报: userId={}, date={}", userId, date);
         }
-        // 4. 全量覆盖日报项与关联（多条写，并入本事务）
-        dailyReportItemService.replaceByReportId(report.getId(), req.getItems());
+        // 4. 全量覆盖日报项与关联（多条写，并入本事务；显式 userId，定时自动填写无登录上下文）
+        dailyReportItemService.replaceByReportIdForUser(userId, report.getId(), req.getItems());
         // 5. 发布日报变更事件（OA 自动同步监听，AFTER_COMMIT 消费）
         eventPublisher.publishEvent(new DailyChangedEvent(userId, date));
         // 重新查主表拿 updatedAt

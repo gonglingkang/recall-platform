@@ -62,12 +62,17 @@ public class DailyReportItemTodoServiceImpl implements DailyReportItemTodoServic
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void saveByItemId(Long itemId, List<Long> todoIds) {
+        saveByItemIdForUser(UserContextHolder.requireUserId(), itemId, todoIds);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void saveByItemIdForUser(Long userId, Long itemId, List<Long> todoIds) {
         dailyReportItemTodoMapper.delete(new LambdaQueryWrapper<DailyReportItemTodo>()
                 .eq(DailyReportItemTodo::getItemId, itemId));
         if (todoIds == null || todoIds.isEmpty()) {
             return;
         }
-        Long userId = UserContextHolder.requireUserId();
         for (Long todoId : todoIds) {
             DailyReportItemTodo rel = new DailyReportItemTodo();
             rel.setUserId(userId);

@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -54,9 +55,13 @@ public class SystemTaskController {
         return Result.ok(systemTaskService.formatExample(key));
     }
 
-    @Operation(summary = "立即执行任务", description = "同步执行（部分任务如 OA 抓取需要 1-3 分钟），结果写入执行记录")
+    @Operation(summary = "立即执行任务", description = "同步执行（部分任务如 OA 抓取需要 1-3 分钟），结果写入执行记录；日报自动填写可传 date 补填指定日期")
     @PostMapping("/{key}/run")
-    public Result<SystemTaskVO> run(@Parameter(description = "任务标识") @PathVariable String key) {
-        return Result.ok(systemTaskService.run(key));
+    public Result<SystemTaskVO> run(@Parameter(description = "任务标识") @PathVariable String key,
+                                    @Parameter(description = "指定日期 YYYY-MM-DD（可选，目前仅日报自动填写使用）")
+                                    @RequestParam(required = false)
+                                    @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
+                                    java.time.LocalDate date) {
+        return Result.ok(systemTaskService.run(key, date));
     }
 }

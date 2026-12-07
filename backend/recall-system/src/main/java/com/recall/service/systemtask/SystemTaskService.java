@@ -38,6 +38,15 @@ public interface SystemTaskService {
     SystemTaskVO run(String key);
 
     /**
+     * 手动执行任务（可指定日期，目前仅日报自动填写使用）。
+     *
+     * @param key  任务标识
+     * @param date 指定日期（null=按任务默认，如今天）
+     * @return 执行后的任务视图
+     */
+    SystemTaskVO run(String key, java.time.LocalDate date);
+
+    /**
      * 任务消息格式示例（仅企微推送类任务有），用于页面预览格式、判断是否需要调整。
      * <p>只是大概的结构示例，不是固定模板；实际内容由生成逻辑产出。
      *

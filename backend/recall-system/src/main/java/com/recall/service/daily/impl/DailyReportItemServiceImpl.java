@@ -65,6 +65,12 @@ public class DailyReportItemServiceImpl implements DailyReportItemService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public List<DailyReportItem> replaceByReportId(Long reportId, List<DailyReportItemReq> items) {
+        return replaceByReportIdForUser(UserContextHolder.requireUserId(), reportId, items);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public List<DailyReportItem> replaceByReportIdForUser(Long userId, Long reportId, List<DailyReportItemReq> items) {
         // 1. 查出旧日报项 id，用于级联删关联
         List<Long> oldItemIds = dailyReportItemMapper.selectList(
                         new LambdaQueryWrapper<DailyReportItem>()
@@ -80,7 +86,6 @@ public class DailyReportItemServiceImpl implements DailyReportItemService {
         if (items == null || items.isEmpty()) {
             return Collections.emptyList();
         }
-        Long userId = UserContextHolder.requireUserId();
         List<DailyReportItem> inserted = new ArrayList<>(items.size());
         for (DailyReportItemReq req : items) {
             DailyReportItem item = new DailyReportItem();
@@ -93,7 +98,7 @@ public class DailyReportItemServiceImpl implements DailyReportItemService {
             // 4. 插新关联（去重，uk_item_todo 兜底）
             if (req.getTodoIds() != null && !req.getTodoIds().isEmpty()) {
                 List<Long> distinctTodoIds = req.getTodoIds().stream().distinct().toList();
-                dailyReportItemTodoService.saveByItemId(item.getId(), distinctTodoIds);
+                dailyReportItemTodoService.saveByItemIdForUser(userId, item.getId(), distinctTodoIds);
             }
         }
         return inserted;

@@ -45,6 +45,16 @@ public interface DailyReportItemService {
     List<DailyReportItem> replaceByReportId(Long reportId, List<DailyReportItemReq> items);
 
     /**
+     * 全量覆盖某天日报项与关联（显式 userId，供定时自动填写等无登录上下文场景）。
+     *
+     * @param userId   用户
+     * @param reportId 日报 ID
+     * @param items    新的日报项
+     * @return 新建的日报项实体
+     */
+    List<DailyReportItem> replaceByReportIdForUser(Long userId, Long reportId, List<DailyReportItemReq> items);
+
+    /**
      * 删除指定日报下的全部工作内容项及其关联（删日报时级联调用）。
      *
      * @param reportId 日报 ID

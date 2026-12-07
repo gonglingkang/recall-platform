@@ -18,4 +18,13 @@ public interface DailyReportAutoFillService {
      * @return true=本次有新增内容并已保存；false=没有可补的内容
      */
     boolean autoFillToday(Long userId);
+
+    /**
+     * 自动填写指定用户某天的日报（补填历史日期 / 定时任务用）。
+     *
+     * @param userId 用户
+     * @param date   日期
+     * @return true=有新增内容并已保存；false=没有可补的内容
+     */
+    boolean autoFillDate(Long userId, java.time.LocalDate date);
 }

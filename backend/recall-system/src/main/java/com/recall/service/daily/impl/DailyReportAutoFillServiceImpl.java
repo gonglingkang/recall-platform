@@ -50,14 +50,18 @@ public class DailyReportAutoFillServiceImpl implements DailyReportAutoFillServic
 
     @Override
     public boolean autoFillToday(Long userId) {
-        LocalDate today = LocalDate.now();
+        return autoFillDate(userId, LocalDate.now());
+    }
+
+    @Override
+    public boolean autoFillDate(Long userId, LocalDate date) {
         List<Long> companyCategoryIds = categoryService.listCategoryTreeIds(userId, COMPANY_CATEGORY);
-        List<TodoVO> completed = todoService.listCompletedOnForCategories(userId, today, companyCategoryIds);
+        List<TodoVO> completed = todoService.listCompletedOnForCategories(userId, date, companyCategoryIds);
         if (completed.isEmpty()) {
             return false;
         }
 
-        List<DailyReport> reports = dailyReportService.listByDateRange(userId, today, today);
+        List<DailyReport> reports = dailyReportService.listByDateRange(userId, date, date);
         DailyReport report = reports.isEmpty() ? null : reports.get(0);
 
         List<DailyReportItemReq> items = new ArrayList<>();
@@ -101,8 +105,8 @@ public class DailyReportAutoFillServiceImpl implements DailyReportAutoFillServic
 
         DailyReportSaveReq saveReq = new DailyReportSaveReq();
         saveReq.setItems(items);
-        dailyReportService.saveForUser(userId, today, saveReq);
-        log.info("日报自动填写完成: userId={}, date={}, added={}", userId, today, added);
+        dailyReportService.saveForUser(userId, date, saveReq);
+        log.info("日报自动填写完成: userId={}, date={}, added={}", userId, date, added);
         return true;
     }
 

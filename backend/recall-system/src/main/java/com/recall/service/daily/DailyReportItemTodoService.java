@@ -42,6 +42,15 @@ public interface DailyReportItemTodoService {
     void saveByItemId(Long itemId, List<Long> todoIds);
 
     /**
+     * 全量覆盖某日报项的待办关联（显式 userId，供定时自动填写等无登录上下文场景）。
+     *
+     * @param userId  用户
+     * @param itemId  日报项 ID
+     * @param todoIds 待办 ID 列表；null 或空表示清空
+     */
+    void saveByItemIdForUser(Long userId, Long itemId, List<Long> todoIds);
+
+    /**
      * 删除指定日报项的全部关联（日报项覆盖/删除时级联调用）。
      *
      * @param itemId 日报项 ID

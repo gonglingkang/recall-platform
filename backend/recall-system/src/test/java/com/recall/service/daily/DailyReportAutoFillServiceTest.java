@@ -1,12 +1,14 @@
 package com.recall.service.daily;
 
 import com.recall.BaseTest;
+import com.recall.common.context.UserContextHolder;
 import com.recall.common.exception.BusinessException;
 import com.recall.dto.daily.DailyReportItemReq;
 import com.recall.dto.daily.DailyReportSaveReq;
 import com.recall.dto.daily.DailyRewriteReq;
 import com.recall.dto.todo.TodoCreateReq;
 import com.recall.dto.todo.TodoStatusReq;
+import com.recall.entity.daily.DailyReport;
 import com.recall.enums.TodoStatus;
 import com.recall.service.todo.TodoService;
 import com.recall.vo.daily.DailyReportVO;
@@ -42,6 +44,8 @@ class DailyReportAutoFillServiceTest extends BaseTest {
     @Autowired
     private DailyReportService dailyReportService;
     @Autowired
+    private DailyReportItemService dailyReportItemService;
+    @Autowired
     private TodoService todoService;
     @MockBean
     private DailyRewriteService dailyRewriteService;
@@ -65,6 +69,21 @@ class DailyReportAutoFillServiceTest extends BaseTest {
         // 再跑一次：已关联的不重复添加
         assertFalse(autoFillService.autoFillToday(userId));
         assertEquals(1, dailyReportService.getByDate(TODAY).getItems().size());
+    }
+
+    @Test
+    void autoFill_withoutLoginContext_shouldStillSave() {
+        Long userId = loginAsNewUser();
+        Long company = createCategory(userId, "公司待办");
+        createAndComplete("定时线程-公司待办", company);
+
+        // 模拟定时任务线程：没有登录上下文
+        UserContextHolder.clear();
+
+        assertTrue(autoFillService.autoFillToday(userId), "无登录上下文也应能保存日报");
+        List<DailyReport> reports = dailyReportService.listByDateRange(userId, TODAY, TODAY);
+        assertEquals(1, reports.size());
+        assertEquals(1, dailyReportItemService.listByReportId(reports.get(0).getId()).size());
     }
 
     @Test
