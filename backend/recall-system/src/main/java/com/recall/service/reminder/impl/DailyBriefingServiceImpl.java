@@ -1,7 +1,9 @@
 package com.recall.service.reminder.impl;
 
+import com.recall.entity.daily.DailyAttendanceRecord;
 import com.recall.enums.TodoStatus;
 import com.recall.service.category.CategoryService;
+import com.recall.service.daily.DailyAttendanceService;
 import com.recall.service.daily.DailyReportService;
 import com.recall.service.oa.OaMeetingService;
 import com.recall.service.oa.OaSyncService;
@@ -23,13 +25,14 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 每日简报实现：今天收集到的文档 + 今天的会议 + 今天优先做的事。
+ * 每日简报实现：今天收集到的文档 + 今天的会议 + 今天优先做的事 + 近期打卡异常。
  * <p>
- * 数据全部来自平台已有数据（文档中转的会议纪要、OA 会议、待办），不调用大模型；
+ * 规则负责取数据，正文措辞由大模型组织（失败回退规则文案）。
  * 会议当天自动生成的会议待办不重复列出（会议已在会议区展示）。
  *
  * @author recall
@@ -56,6 +59,7 @@ public class DailyBriefingServiceImpl implements DailyBriefingService {
     private final DailyReportService dailyReportService;
     private final CategoryService categoryService;
     private final com.recall.service.llm.LlmService llmService;
+    private final DailyAttendanceService attendanceService;
 
     /** 「今天优先做」只看这两类待办：公司待办优先，没有才看学习待办 */
     private static final String COMPANY_CATEGORY = "公司待办";
@@ -99,15 +103,18 @@ public class DailyBriefingServiceImpl implements DailyBriefingService {
                 .toList();
         List<TodoVO> todos = pickPriorityTodos(userId, meetings);
         String extra = extraReminders(userId, today, now);
+        List<DailyAttendanceRecord> attendanceIssues = recentAttendanceIssues(userId, today);
 
-        if (documents.isEmpty() && meetings.isEmpty() && todos.isEmpty() && extra == null) {
+        if (documents.isEmpty() && meetings.isEmpty() && todos.isEmpty() && extra == null
+                && attendanceIssues.isEmpty()) {
             return null;
         }
-        String llmContent = chat(MORNING_SYSTEM_PROMPT, morningData(today, documents, meetings, todos, extra));
+        String llmContent = chat(MORNING_SYSTEM_PROMPT,
+                morningData(today, documents, meetings, todos, extra, attendanceIssues));
         if (llmContent != null) {
             return llmContent;
         }
-        return ruleMorning(today, documents, meetings, todos, extra);
+        return ruleMorning(today, documents, meetings, todos, extra, attendanceIssues);
     }
 
     @Override
@@ -147,7 +154,8 @@ public class DailyBriefingServiceImpl implements DailyBriefingService {
 
     /** 早间素材（纯文本，交给模型组织语言） */
     private String morningData(LocalDate today, List<RequirementDocumentVO> documents,
-                               List<OaMeetingVO> meetings, List<TodoVO> todos, String extra) {
+                               List<OaMeetingVO> meetings, List<TodoVO> todos, String extra,
+                               List<DailyAttendanceRecord> attendanceIssues) {
         StringBuilder sb = new StringBuilder();
         sb.append("日期：").append(today.format(DATE_TITLE)).append(" ")
                 .append(WEEKDAYS[today.getDayOfWeek().getValue() - 1]).append("\n\n");
@@ -168,6 +176,14 @@ public class DailyBriefingServiceImpl implements DailyBriefingService {
             sb.append("今天优先做的事（已按优先级筛过）：\n");
             todos.forEach(t -> sb.append("- ").append(priorityTag(t.getPriority()))
                     .append(t.getTitle()).append(overdueSuffix(t, today)).append("\n"));
+            sb.append("\n");
+        }
+        if (!attendanceIssues.isEmpty()) {
+            sb.append("最近 7 天打卡异常（如有需要补卡或写说明）：\n");
+            for (DailyAttendanceRecord r : attendanceIssues) {
+                sb.append("- ").append(r.getWorkDate().format(DATE_TITLE)).append(" ")
+                        .append(attendanceStatusText(r)).append("\n");
+            }
             sb.append("\n");
         }
         if (extra != null) {
@@ -203,7 +219,8 @@ public class DailyBriefingServiceImpl implements DailyBriefingService {
 
     /** 规则文案兜底（大模型不可用时） */
     private String ruleMorning(LocalDate today, List<RequirementDocumentVO> documents,
-                               List<OaMeetingVO> meetings, List<TodoVO> todos, String extra) {
+                               List<OaMeetingVO> meetings, List<TodoVO> todos, String extra,
+                               List<DailyAttendanceRecord> attendanceIssues) {
         StringBuilder sb = new StringBuilder();
         sb.append("## 今天（").append(today.format(DATE_TITLE)).append(" ")
                 .append(WEEKDAYS[today.getDayOfWeek().getValue() - 1]).append("）\n");
@@ -233,6 +250,14 @@ public class DailyBriefingServiceImpl implements DailyBriefingService {
             for (TodoVO t : todos) {
                 sb.append("- ").append(priorityTag(t.getPriority()))
                         .append(t.getTitle()).append(overdueSuffix(t, today)).append("\n");
+            }
+        }
+
+        if (!attendanceIssues.isEmpty()) {
+            sb.append("\n### 🕘 打卡异常\n");
+            for (DailyAttendanceRecord r : attendanceIssues) {
+                sb.append("- ").append(r.getWorkDate().format(DATE_TITLE)).append(" ")
+                        .append(attendanceStatusText(r)).append("\n");
             }
         }
 
@@ -344,8 +369,34 @@ public class DailyBriefingServiceImpl implements DailyBriefingService {
         return sb.length() == 0 ? null : sb.toString();
     }
 
-    private static String priorityTag(String priority) {
-        if ("high".equals(priority)) {
+    /** 最近 7 天（含今天）的考勤异常记录，最多 3 条，供晨报提醒 */
+    private List<DailyAttendanceRecord> recentAttendanceIssues(Long userId, LocalDate today) {
+        List<LocalDate> dates = new java.util.ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            dates.add(today.minusDays(i));
+        }
+        Map<LocalDate, DailyAttendanceRecord> records = attendanceService.mapByDates(userId, dates);
+        if (records == null || records.isEmpty()) {
+            return List.of();
+        }
+        return records.values().stream()
+                .filter(r -> "异常".equals(r.getAttendanceResult()))
+                .sorted(Comparator.comparing(DailyAttendanceRecord::getWorkDate).reversed())
+                .limit(3)
+                .toList();
+    }
+
+    /** 考勤异常展示文案：优先出勤状态（如「迟到6分钟」），没有就用打卡时间 */
+    private static String attendanceStatusText(DailyAttendanceRecord r) {
+        if (r.getAttendanceStatus() != null && !r.getAttendanceStatus().isBlank()) {
+            return r.getAttendanceStatus();
+        }
+        String in = r.getClockIn() == null || r.getClockIn().isBlank() ? "未打卡" : r.getClockIn();
+        String out = r.getClockOut() == null || r.getClockOut().isBlank() ? "未打卡" : r.getClockOut();
+        return "上班 " + in + " / 下班 " + out;
+    }
+
+    private static String priorityTag(String priority) {        if ("high".equals(priority)) {
             return "【高】";
         }
         if ("low".equals(priority)) {

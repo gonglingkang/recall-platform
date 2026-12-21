@@ -1,7 +1,9 @@
 package com.recall.service.reminder.impl;
 
+import com.recall.entity.daily.DailyAttendanceRecord;
 import com.recall.entity.daily.DailyReport;
 import com.recall.service.category.CategoryService;
+import com.recall.service.daily.DailyAttendanceService;
 import com.recall.service.daily.DailyReportService;
 import com.recall.service.oa.OaMeetingService;
 import com.recall.service.oa.OaSyncService;
@@ -16,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -43,12 +46,14 @@ class DailyBriefingServiceImplTest {
     private final DailyReportService dailyReportService = mock(DailyReportService.class);
     private final CategoryService categoryService = mock(CategoryService.class);
     private final com.recall.service.llm.LlmService llmService = mock(com.recall.service.llm.LlmService.class);
+    private final DailyAttendanceService attendanceService = mock(DailyAttendanceService.class);
 
     private static final long COMPANY_CATEGORY_ID = 612L;
     private static final long STUDY_CATEGORY_ID = 627L;
 
     private final DailyBriefingServiceImpl briefingService = new DailyBriefingServiceImpl(
-            documentService, meetingService, todoService, oaSyncService, dailyReportService, categoryService, llmService);
+            documentService, meetingService, todoService, oaSyncService, dailyReportService, categoryService,
+            llmService, attendanceService);
 
     @BeforeEach
     void setUp() {
@@ -85,6 +90,23 @@ class DailyBriefingServiceImplTest {
         String md = briefingService.buildMarkdown(1L);
 
         assertTrue(md.contains("📄 今天收集到的文档（1）"), "模型失败回退规则文案");
+    }
+
+    @Test
+    void buildMarkdown_attendanceAbnormal_shouldNotify() {
+        when(documentService.listMinutesCollectedOn(anyLong(), any())).thenReturn(List.of());
+        when(meetingService.listByStartDate(anyLong(), any())).thenReturn(List.of());
+        when(todoService.listTodayForUser(anyLong())).thenReturn(List.of());
+        DailyAttendanceRecord abnormal = new DailyAttendanceRecord();
+        abnormal.setWorkDate(LocalDate.now().minusDays(1));
+        abnormal.setAttendanceResult("异常");
+        abnormal.setAttendanceStatus("迟到6分钟");
+        when(attendanceService.mapByDates(anyLong(), any())).thenReturn(Map.of(abnormal.getWorkDate(), abnormal));
+
+        String md = briefingService.buildMarkdown(1L);
+
+        assertTrue(md.contains("打卡异常"), "有异常考勤时晨报要提醒");
+        assertTrue(md.contains("迟到6分钟"));
     }
 
     @Test
