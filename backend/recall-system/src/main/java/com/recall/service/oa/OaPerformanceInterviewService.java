@@ -109,8 +109,8 @@ public class OaPerformanceInterviewService {
                         return sections;
                     },
                     title -> hasFilled(userId, title));
-            if (!result.skipped()) {
-                // 先通知（需要对比上一次失败原因），再落库
+            if (result.found() && !result.skipped()) {
+                // 先通知（需要对比上一次失败原因），再落库；没找到待办（title 为空）时不落库
                 notifyResult(userId, result, generated.get());
                 saveResult(userId, result, generated.get());
             }

@@ -321,9 +321,9 @@ public class OaPerformanceReviewClient {
         }
     }
 
-    /** 等 cap4 表单 iframe 里出现 textarea */
+    /** 等 cap4 表单 iframe 里出现 textarea；OA 表单加载偶发很慢，最多等 90 秒并定期输出 frame 状态 */
     private Frame waitForFormFrame(Page detail) {
-        for (int i = 0; i < 30; i++) {
+        for (int i = 0; i < 90; i++) {
             for (Frame frame : detail.frames()) {
                 try {
                     if (!frame.url().contains("/cap4/")) {
@@ -331,14 +331,25 @@ public class OaPerformanceReviewClient {
                     }
                     Object n = frame.evaluate("() => document.querySelectorAll('textarea').length");
                     if (n instanceof Number && ((Number) n).intValue() > 0) {
+                        if (i > 0) {
+                            log.info("绩效面谈表单 iframe 已就绪: 等待 {} 秒", i);
+                        }
                         return frame;
                     }
                 } catch (Exception ignored) {
-                    // frame 可能已销毁
+                    // frame 可能还在导航或已销毁
                 }
+            }
+            if (i > 0 && i % 15 == 0) {
+                StringBuilder sb = new StringBuilder();
+                for (Frame frame : detail.frames()) {
+                    sb.append("[").append(frame.url()).append("] ");
+                }
+                log.info("绩效面谈等待表单 iframe: 已等 {} 秒, frames={}", i, sb);
             }
             detail.waitForTimeout(1_000);
         }
+        log.warn("绩效面谈表单 iframe 等待超过 90 秒仍未出现 textarea");
         return null;
     }
 

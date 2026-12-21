@@ -1,6 +1,8 @@
 package com.recall.entity.oa;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.recall.entity.BaseEntity;
@@ -38,7 +40,11 @@ public class OaPerformanceInterview extends BaseEntity {
     /** 填写内容（四段） */
     private String content;
 
+    /** 失败原因：成功后要清空，updateById 默认跳过 null，必须显式 ALWAYS */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String errorMsg;
 
+    /** 填写成功时间：重试失败时也要清空 */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private LocalDateTime filledAt;
 }
