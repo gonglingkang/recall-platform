@@ -265,6 +265,12 @@ public class OaPlaywrightClient {
     private void fillWeek(Page summaryPage, Frame form, OaContentBuilder.WeekPlan plan) {
         for (OaContentBuilder.DayFillPlan day : plan.days()) {
             List<Locator> rows = rowsForDate(form, day.date());
+            log.info("OA 明细行匹配: date={}, 计划 {} 行, 已匹配 {} 行", day.date(), day.rows().size(), rows.size());
+            if (rows.isEmpty()) {
+                // OA 表单没有该日期的行（如该周表单从周二开始，周一不属于此表单）：跳过，不能新建行
+                log.warn("OA 表单无 {} 的明细行，跳过该日内容", day.date());
+                continue;
+            }
             for (int r = 0; r < day.rows().size(); r++) {
                 OaContentBuilder.FillRow row = day.rows().get(r);
                 Locator tr = r < rows.size() ? rows.get(r) : ensureExtraRow(summaryPage, form, day.date(), rows.size());
@@ -295,34 +301,49 @@ public class OaPlaywrightClient {
      * <p>新行通常是表尾日期为空/默认的那行，通过行数对比定位。
      */
     private Locator ensureExtraRow(Page summaryPage, Frame form, LocalDate date, int beforeCount) {
-        form.getByText(BTN_NEW_ROW, new Frame.GetByTextOptions().setExact(true)).first().click();
-        summaryPage.waitForTimeout(1_500);
-        List<Locator> rows = rowsForDate(form, date);
-        if (rows.size() > beforeCount) {
-            return rows.get(rows.size() - 1);
-        }
-        // 新行日期非目标值 → 找一条多余行并改日期
         Locator allRows = form.locator("tr:has([class*='_field1797'])");
-        int after = allRows.count();
-        for (int i = after - 1; i >= 0; i--) {
-            Locator tr = allRows.nth(i);
-            String text = tr.locator("[class*='_field1797']").first().textContent();
-            if (text == null || text.isBlank() || !text.contains("2026") && !text.contains("202")) {
-                setDate(form, tr, date);
-                return tr;
+        int before = allRows.count();
+        form.getByText(BTN_NEW_ROW, new Frame.GetByTextOptions().setExact(true)).first().click();
+        // 等行数真正增加，而不是固定 sleep；没增加说明「新建」没生效（按钮不对/表单不可编辑）
+        int after = before;
+        for (int i = 0; i < 10; i++) {
+            summaryPage.waitForTimeout(500);
+            after = allRows.count();
+            if (after > before) {
+                break;
             }
         }
-        // 兜底：取最后一行改日期
-        Locator last = allRows.nth(after - 1);
-        setDate(form, last, date);
-        return last;
+        if (after <= before) {
+            throw new OaSyncException("明细区点击「新建」后未新增行，无法补录（表单可能已不可编辑或页面未加载完成）");
+        }
+        // 只改刚新增的这一行，避免误改已有行
+        Locator newRow = allRows.nth(after - 1);
+        Locator dateCell = newRow.locator("[class*='_field1797']").first();
+        String text = dateCell.textContent();
+        if (text == null || !text.contains(date.toString())) {
+            setDate(form, newRow, date);
+        }
+        return newRow;
     }
 
     /**
      * 设置行的填报日期（cap4 日期控件内输入框，native setter + input/change 事件）
      */
     private void setDate(Frame form, Locator tr, LocalDate date) {
-        ElementHandle input = tr.locator("[class*='_field1797'] input").first().elementHandle();
+        Locator inputLocator = tr.locator("[class*='_field1797'] input").first();
+        try {
+            inputLocator.waitFor(new Locator.WaitForOptions().setTimeout(5_000));
+        } catch (Exception e) {
+            try {
+                Object html = tr.evaluate("el => el.outerHTML");
+                Object cellHtml = tr.locator("[class*='_field1797']").first().evaluate("el => el.outerHTML");
+                log.warn("补行日期输入框未出现，新行结构: dateCell={}, row={}", cellHtml, html);
+            } catch (Exception ignored) {
+                // 诊断失败不影响主流程
+            }
+            throw new OaSyncException("新行的填报日期输入框 5 秒内未出现，无法补行（日期=" + date + "）");
+        }
+        ElementHandle input = inputLocator.elementHandle();
         if (input == null) {
             throw new OaSyncException("补行的填报日期输入框未找到，无法完成半天请假补行");
         }

@@ -280,10 +280,18 @@ public class OaSyncServiceImpl implements OaSyncService {
 
     private void finish(OaSyncLog logRow, OaSyncStatus status, String step, String errorMsg) {
         logRow.setStatus(status.getCode());
-        logRow.setStep(step);
-        logRow.setErrorMsg(errorMsg);
+        logRow.setStep(truncateText(step, 50));
+        logRow.setErrorMsg(truncateText(errorMsg, 1000));
         logRow.setEndTime(LocalDateTime.now());
         oaSyncLogMapper.updateById(logRow);
+    }
+
+    /** 按表字段宽度截断（step 50 / error_msg 1000），避免写库失败导致日志卡在运行中 */
+    private static String truncateText(String s, int max) {
+        if (s == null) {
+            return null;
+        }
+        return s.length() <= max ? s : s.substring(0, max);
     }
 
     private OaSyncLogVO toVO(OaSyncLog logRow) {

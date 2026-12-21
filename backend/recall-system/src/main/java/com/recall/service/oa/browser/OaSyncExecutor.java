@@ -123,17 +123,32 @@ public class OaSyncExecutor {
     private void updateStep(Long logId, String step) {
         OaSyncLog logRow = new OaSyncLog();
         logRow.setId(logId);
-        logRow.setStep(step);
+        logRow.setStep(cut(step, STEP_MAX));
         oaSyncLogMapper.updateById(logRow);
     }
 
+    /** 与表字段保持一致：step varchar(50)、error_msg varchar(1000)，超长必须截断 */
+    private static final int STEP_MAX = 50;
+    private static final int ERROR_MAX = 1000;
+
     private void finish(Long logId, OaSyncStatus status, String step, String errorMsg) {
+        if (errorMsg != null && errorMsg.length() > ERROR_MAX) {
+            log.warn("OA 同步失败原因过长（{} 字符），落库截断为 {} 字符", errorMsg.length(), ERROR_MAX);
+        }
         OaSyncLog logRow = new OaSyncLog();
         logRow.setId(logId);
         logRow.setStatus(status.getCode());
-        logRow.setStep(step);
-        logRow.setErrorMsg(errorMsg);
+        logRow.setStep(cut(step, STEP_MAX));
+        logRow.setErrorMsg(cut(errorMsg, ERROR_MAX));
         logRow.setEndTime(LocalDateTime.now());
         oaSyncLogMapper.updateById(logRow);
+    }
+
+    /** 按列宽截断，避免 Data too long 导致收尾失败、日志卡在运行中 */
+    private static String cut(String s, int max) {
+        if (s == null) {
+            return null;
+        }
+        return s.length() <= max ? s : s.substring(0, max);
     }
 }
